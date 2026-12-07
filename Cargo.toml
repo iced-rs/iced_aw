@@ -19,17 +19,11 @@ rust-version = "1.92"
 [features]
 default = []
 
-badge = []
-card = []
 date_picker = ["chrono"]
 color_picker = ["iced_widget/canvas"]
-tab_bar = []
-tabs = ["tab_bar"]
 time_picker = ["chrono", "iced_widget/canvas"]
 wrap = []
-number_input = ["num-format", "num-traits", "typed_input"]
-typed_input = []
-selection_list = []
+number_input = ["num-format", "num-traits"]
 menu = []
 quad = []
 spinner = []
@@ -37,29 +31,22 @@ context_menu = []
 slide_bar = ["num-traits"]
 drop_down = []
 sidebar = []
-labeled_frame = []
 custom_layout = []
 debug_log = ["log"]
 
 full = [
-  "badge",
-  "card",
   "number_input",
   "date_picker",
   "color_picker",
-  "tab_bar",
-  "tabs",
   "time_picker",
   "slide_bar",
   "wrap",
-  "selection_list",
   "quad",
   "context_menu",
   "spinner",
   "drop_down",
   "menu",
   "sidebar",
-  "labeled_frame",
   "custom_layout",
 ]
 
@@ -95,10 +82,6 @@ iced_widget = { git = "https://github.com/iced-rs/iced.git", branch = "master" }
 iced_test = { git = "https://github.com/iced-rs/iced.git", branch = "master" }
 
 [[example]]
-name = "badge"
-required-features = ["badge"]
-
-[[example]]
 name = "context_menu"
 required-features = ["context_menu"]
 
@@ -109,10 +92,6 @@ required-features = ["drop_down"]
 [[example]]
 name = "drop_down_test"
 required-features = ["drop_down"]
-
-[[example]]
-name = "card"
-required-features = ["card"]
 
 [[example]]
 name = "color_picker"
@@ -135,10 +114,6 @@ name = "number_input"
 required-features = ["number_input"]
 
 [[example]]
-name = "selection_list"
-required-features = ["selection_list"]
-
-[[example]]
 name = "side_bar"
 required-features = ["sidebar", "iced/image"]
 
@@ -151,20 +126,8 @@ name = "spinner"
 required-features = ["spinner"]
 
 [[example]]
-name = "tab_bar"
-required-features = ["tab_bar"]
-
-[[example]]
-name = "tabs"
-required-features = ["tabs", "iced/image"]
-
-[[example]]
 name = "time_picker"
 required-features = ["time_picker"]
-
-[[example]]
-name = "typed_input"
-required-features = ["typed_input"]
 
 [[example]]
 name = "widget_id_return"
@@ -175,12 +138,8 @@ name = "wrap"
 required-features = ["wrap", "number_input"]
 
 [[example]]
-name = "labeled_frame"
-required-features = ["labeled_frame"]
-
-[[example]]
 name = "custom_layout"
-required-features = ["labeled_frame"]
+required-features = ["custom_layout"]
 
 [lib]
 crate-type = ["rlib"]

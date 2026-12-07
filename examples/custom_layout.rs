@@ -83,7 +83,7 @@ fn view(_: &u8) -> iced::Element<'_, ()> {
 
 fn main() {
     iced::application(|| 0, |_: &mut u8, _: ()| {}, view)
-        .title(|_: &u8| String::from("labeled_frame example"))
+        .title(|_: &u8| String::from("custom_layout example"))
         .theme(|_: &u8| iced::Theme::Light)
         .run()
         .unwrap()

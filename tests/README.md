@@ -241,7 +241,7 @@ fn <widget_name>_<test_description>()
 **Correct:**
 ```rust
 #[test]
-fn badge_renders_with_text() { /* ... */ }
+fn spinner_renders_with_default_size() { /* ... */ }
 
 #[test]
 fn number_input_increment_button_click_produces_message() { /* ... */ }

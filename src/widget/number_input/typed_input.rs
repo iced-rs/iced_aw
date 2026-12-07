@@ -1,6 +1,6 @@
-//! Display fields that can only be filled with a specific type.
+//! A text field that can only be filled with a specific type.
 //!
-//! *This API requires the following crate features to be activated: `typed_input`*
+//! Internal building block of [`NumberInput`](super::NumberInput).
 
 use iced_core::layout::{Layout, Limits, Node};
 use iced_core::mouse::{self, Cursor};
@@ -19,23 +19,6 @@ use std::{fmt::Display, str::FromStr};
 const DEFAULT_PADDING: Padding = Padding::new(5.0);
 
 /// A field that can only be filled with a specific type.
-///
-/// # Example
-/// ```ignore
-/// # use iced_aw::TypedInput;
-/// #
-/// #[derive(Debug, Clone)]
-/// enum Message {
-///     TypedInputChanged(u32),
-/// }
-///
-/// let value = 12;
-///
-/// let input = TypedInput::new(
-///     value,
-///     Message::TypedInputChanged,
-/// );
-/// ```
 pub struct TypedInput<'a, T, Message, Theme = iced_widget::Theme, Renderer = iced_widget::Renderer>
 where
     Renderer: iced_core::text::Renderer,

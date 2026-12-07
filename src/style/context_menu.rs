@@ -1,6 +1,6 @@
-//! Use a badge for color highlighting important information.
+//! The appearance of a [`ContextMenu`](crate::widget::context_menu::ContextMenu).
 //!
-//! *This API requires the following crate features to be activated: badge*
+//! *This API requires the following crate features to be activated: `context_menu`*
 use super::{Status, StyleFn};
 use iced_core::{Background, Color, Theme};
 

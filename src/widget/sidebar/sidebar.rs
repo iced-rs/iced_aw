@@ -1101,7 +1101,7 @@ pub enum SidebarPosition {
 ///
 /// # Example
 /// ```ignore
-/// # use iced_aw::{TabLabel, tabs::SidebarWithContent};
+/// # use iced_aw::sidebar::{TabLabel, SidebarWithContent};
 /// # use iced_widget::Text;
 /// #
 /// #[derive(Debug, Clone)]

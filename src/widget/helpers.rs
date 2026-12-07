@@ -1,8 +1,6 @@
 //! widget Helpers.
 //!
 //!
-#[cfg(feature = "selection_list")]
-use crate::style::{Status, StyleFn};
 #[allow(unused_imports)]
 use iced_core::{self, Color, Element, Padding, renderer};
 
@@ -130,35 +128,6 @@ macro_rules! menu_bar {
     ($($input:tt)+) => (
         $crate::menu::MenuBar::new($crate::menu_items!( $($input)+ ))
     );
-}
-
-#[cfg(feature = "badge")]
-/// Shortcut helper to create a [`Badge`] Widget.
-///
-/// [`Badge`]: crate::Badge
-pub fn badge<'a, Message, Theme, Renderer>(
-    content: impl Into<Element<'a, Message, Theme, Renderer>>,
-) -> crate::Badge<'a, Message, Theme, Renderer>
-where
-    Renderer: renderer::Renderer,
-    Theme: crate::style::badge::Catalog,
-{
-    crate::Badge::new(content)
-}
-
-#[cfg(feature = "card")]
-/// Shortcut helper to create a [`Card`] Widget.
-///
-/// [`Card`]: crate::Card
-pub fn card<'a, Message, Theme, Renderer>(
-    head: impl Into<Element<'a, Message, Theme, Renderer>>,
-    body: impl Into<Element<'a, Message, Theme, Renderer>>,
-) -> crate::Card<'a, Message, Theme, Renderer>
-where
-    Renderer: renderer::Renderer,
-    Theme: crate::style::card::Catalog,
-{
-    crate::Card::new(head, body)
 }
 
 #[cfg(feature = "color_picker")]
@@ -307,86 +276,4 @@ where
         + Bounded,
 {
     crate::NumberInput::new(value, bounds, on_change)
-}
-
-#[cfg(feature = "typed_input")]
-/// Shortcut helper to create a [`TypedInput`] Widget.
-///
-/// [`TypedInput`]: crate::TypedInput
-#[must_use]
-pub fn typed_input<'a, T, Message, Theme, Renderer, F>(
-    value: &T,
-    on_change: F,
-) -> crate::TypedInput<'a, T, Message, Theme, Renderer>
-where
-    Message: Clone,
-    Renderer: iced_core::text::Renderer<Font = iced_core::Font>,
-    Theme: iced_widget::text_input::Catalog,
-    F: 'static + Fn(T) -> Message + Copy,
-    T: 'static + std::fmt::Display + std::str::FromStr + Clone,
-{
-    crate::TypedInput::new("", value).on_input(on_change)
-}
-
-#[cfg(feature = "selection_list")]
-/// Shortcut helper to create a [`SelectionList`] Widget.
-///
-/// [`SelectionList`]: crate::SelectionList
-#[must_use]
-pub fn selection_list_with<'a, T, L, Message, Theme, Renderer>(
-    options: L,
-    on_selected: impl Fn(usize, T) -> Message + 'static,
-    text_size: f32,
-    padding: impl Into<Padding>,
-    style: impl Fn(&Theme, Status) -> crate::style::selection_list::Style + 'a,
-    selected: Option<usize>,
-    font: iced_core::Font,
-) -> crate::SelectionList<'a, T, L, Message, Theme, Renderer>
-where
-    Message: 'a + Clone,
-    Renderer: 'a + renderer::Renderer + iced_core::text::Renderer<Font = iced_core::Font>,
-    Theme: 'a
-        + crate::style::selection_list::Catalog
-        + iced_widget::container::Catalog
-        + iced_widget::scrollable::Catalog
-        + iced_widget::text::Catalog,
-    T: Clone + Display + Eq + Hash,
-    L: std::borrow::Borrow<[T]>,
-    [T]: ToOwned<Owned = Vec<T>>,
-    <Theme as crate::style::selection_list::Catalog>::Class<'a>:
-        From<StyleFn<'a, Theme, crate::style::selection_list::Style>>,
-{
-    crate::SelectionList::new_with(
-        options,
-        on_selected,
-        text_size,
-        padding,
-        style,
-        selected,
-        font,
-    )
-}
-
-#[cfg(feature = "selection_list")]
-/// Shortcut helper to create a [`SelectionList`] Widget.
-///
-/// [`SelectionList`]: crate::SelectionList
-#[must_use]
-pub fn selection_list<'a, T, L, Message, Theme, Renderer>(
-    options: L,
-    on_selected: impl Fn(usize, T) -> Message + 'static,
-) -> crate::SelectionList<'a, T, L, Message, Theme, Renderer>
-where
-    Message: 'a + Clone,
-    Renderer: 'a + renderer::Renderer + iced_core::text::Renderer<Font = iced_core::Font>,
-    Theme: 'a
-        + crate::style::selection_list::Catalog
-        + iced_widget::container::Catalog
-        + iced_widget::scrollable::Catalog
-        + iced_widget::text::Catalog,
-    T: Clone + Display + Eq + Hash,
-    L: std::borrow::Borrow<[T]>,
-    [T]: ToOwned<Owned = Vec<T>>,
-{
-    crate::SelectionList::new(options, on_selected)
 }

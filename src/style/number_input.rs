@@ -68,7 +68,7 @@ impl ExtendedCatalog for Theme {
     }
 }
 
-/// The primary theme of a [`Badge`](crate::widget::badge::Badge).
+/// The primary theme of a [`NumberInput`](crate::widget::number_input::NumberInput).
 #[must_use]
 pub fn primary(theme: &Theme, status: Status) -> Style {
     let palette = theme.palette();

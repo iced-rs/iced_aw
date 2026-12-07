@@ -32,7 +32,8 @@ pub use crate::style::{
     StyleFn,
     number_input::{self, Catalog, Style},
 };
-use crate::widget::typed_input::TypedInput;
+mod typed_input;
+use typed_input::TypedInput;
 
 /// The default padding
 const DEFAULT_PADDING: Padding = Padding::new(5.0);

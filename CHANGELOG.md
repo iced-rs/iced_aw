@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- (Breaking) Removed the `badge`, `card`, `tab_bar`, `tabs`, `labeled_frame`, `selection_list` and `typed_input` widgets along with their features, styles, helpers, examples and tests. `TypedInput` now lives on only as a private implementation detail of `NumberInput`.
+
 ## [0.14.0] - 2026-04-27
 
 ### Fixed

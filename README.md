@@ -28,28 +28,6 @@ iced_aw = { version = "0.14.0", features = ["full"] }
 
 ## Widgets
 
-### Badge
-
-<div align="center">
-
-  ![Badge showcase](./images/showcase/badge.png)
-</div>
-
-Please take a look into our examples on how to use badges.
-
-Enable this widget with the feature `badge`.
-
-### Card
-
-<div align="center">
-
-![Card showcase](./images/showcase/card.png)
-</div>
-
-Please take a look into our examples on how to use cards.
-
-Enable this widget with the feature `card`.
-
 ### Color Picker
 
 <div align="center">
@@ -86,28 +64,6 @@ Please take a look into our examples on how to use number inputs.
 Enable this widget with the feature `number_input`.
 
 *This widget does currently not support web*
-
-### SelectionList
-
-A selection space to show any options passed in.
-
-<div align="center">
-
-![SelectionList showcase](./images/showcase/selection_list.gif)
-</div>
-
-Enable this widget with the feature `selection_list`.
-
-### TabBar and Tabs
-
-<div align="center">
-
-![Tabs showcase](./images/showcase/tabs_example.gif)
-</div>
-
-Please take a look into our examples on how to use TabBars and Tabs.
-
-Enable TabBars with the feature `tab_bar` and Tabs with `tabs`.
 
 ### Time Picker
 
@@ -164,10 +120,3 @@ Also included in this feature, are two widgets `sidebar::column::FlushColumn` an
 
 This crate adds a predefined color palette based on the [CSS color palette](https://www.w3schools.com/cssref/css_colors.asp).
 
-### LabeledFrame
-A frame with a title.
-
-<div align="center">
-
-![LabeledFrame showcase](./images/showcase/labeled_frame.png)
-</div>
