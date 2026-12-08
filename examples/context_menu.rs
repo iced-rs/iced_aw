@@ -54,19 +54,22 @@ impl ContextMenuExample {
                         .on_press(Message::ButtonClicked)
                         .boxed(),
                 )
-                .push(Widget::boxed(Text::new(format!(
-                    "Last message: {}",
-                    match self.last_message.as_ref() {
-                        Some(message) => match message {
-                            Message::ButtonClicked => "button clicked",
-                            Message::Choice1 => "choice 1",
-                            Message::Choice2 => "choice 2",
-                            Message::Choice3 => "choice 3",
-                            Message::Choice4 => "choice 4",
-                        },
-                        None => "None",
-                    }
-                )))),
+                .push(
+                    Text::new(format!(
+                        "Last message: {}",
+                        match self.last_message.as_ref() {
+                            Some(message) => match message {
+                                Message::ButtonClicked => "button clicked",
+                                Message::Choice1 => "choice 1",
+                                Message::Choice2 => "choice 2",
+                                Message::Choice3 => "choice 3",
+                                Message::Choice4 => "choice 4",
+                            },
+                            None => "None",
+                        }
+                    ))
+                    .boxed(),
+                ),
         );
 
         ContextMenu::new(underlay, || {

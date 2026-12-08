@@ -100,7 +100,7 @@ where
     /// The style class of the buttons, shared with their style functions.
     class: Rc<<Theme as number_input::Catalog>::Class<'a>>,
     /// The style class of the text input, shared with its style function.
-    input_class: Rc<<Theme as text_input::Catalog>::Class<'a>>,
+    text_class: Rc<<Theme as text_input::Catalog>::Class<'a>>,
     /// Ignore mouse scroll events for the [`NumberInput`] Default is ``false``.
     ignore_scroll_events: bool,
     /// Ignore drawing increase and decrease buttons [`NumberInput`] Default is ``false``.
@@ -168,7 +168,7 @@ where
                 on_submit: None,
                 on_paste: None,
                 class: Rc::new(<Theme as number_input::Catalog>::default()),
-                input_class: Rc::new(Theme::default_input()),
+                text_class: Rc::new(Theme::default_input()),
                 ignore_scroll_events: false,
                 ignore_buttons: false,
             }),
@@ -315,7 +315,7 @@ where
     where
         <Theme as text_input::Catalog>::Class<'a>: From<text_input::StyleFn<'a, Theme>>,
     {
-        self.input().input_class =
+        self.input().text_class =
             Rc::new((Box::new(style) as text_input::StyleFn<'a, Theme>).into());
         self
     }
@@ -539,7 +539,7 @@ where
 
         let disabled = self.disabled();
         let editable = !disabled && (self.on_change.is_some() || self.on_submit.is_some());
-        let input_class = Rc::clone(&self.input_class);
+        let input_class = Rc::clone(&self.text_class);
 
         let mut input = text_input::TextInput::new("", text)
             .width(self.width)

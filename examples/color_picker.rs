@@ -78,8 +78,8 @@ impl ColorPickerExample {
         let row = Row::new()
             .align_y(Alignment::Center)
             .spacing(10)
-            .push(Widget::boxed(color_picker))
-            .push(Widget::boxed(Text::new(format!("Color: {:?}", self.color))));
+            .push(color_picker.boxed())
+            .push(Text::new(format!("Color: {:?}", self.color)).boxed());
 
         Container::new(row)
             .center_x(Length::Fill)

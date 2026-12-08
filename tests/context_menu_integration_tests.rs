@@ -85,12 +85,16 @@ fn context_menu_with_multiple_overlay_items() {
     let underlay = Text::new("Right click me");
     let _context_menu: ContextMenu<_, Message, Theme> = ContextMenu::new(underlay, || {
         Column::new()
-            .push(Widget::boxed(
-                Button::new(Text::new("Action 1")).on_press(Message::Action1),
-            ))
-            .push(Widget::boxed(
-                Button::new(Text::new("Action 2")).on_press(Message::Action2),
-            ))
+            .push(
+                Button::new(Text::new("Action 1"))
+                    .on_press(Message::Action1)
+                    .boxed(),
+            )
+            .push(
+                Button::new(Text::new("Action 2"))
+                    .on_press(Message::Action2)
+                    .boxed(),
+            )
             .boxed()
     });
 }
@@ -203,20 +207,26 @@ fn context_menu_with_complex_overlay() {
     let underlay = Text::new("Right click me");
     let _context_menu: ContextMenu<_, Message, Theme> = ContextMenu::new(underlay, || {
         Column::new()
-            .push(Widget::boxed(
+            .push(
                 Row::new()
-                    .push(Widget::boxed(Text::new("Item 1")))
-                    .push(Widget::boxed(
-                        Button::new(Text::new("Action 1")).on_press(Message::Action1),
-                    )),
-            ))
-            .push(Widget::boxed(
+                    .push(Text::new("Item 1").boxed())
+                    .push(
+                        Button::new(Text::new("Action 1"))
+                            .on_press(Message::Action1)
+                            .boxed(),
+                    )
+                    .boxed(),
+            )
+            .push(
                 Row::new()
-                    .push(Widget::boxed(Text::new("Item 2")))
-                    .push(Widget::boxed(
-                        Button::new(Text::new("Action 2")).on_press(Message::Action2),
-                    )),
-            ))
+                    .push(Text::new("Item 2").boxed())
+                    .push(
+                        Button::new(Text::new("Action 2"))
+                            .on_press(Message::Action2)
+                            .boxed(),
+                    )
+                    .boxed(),
+            )
             .boxed()
     });
 }
@@ -320,7 +330,7 @@ fn context_menu_overlay_returns_different_elements() {
     let underlay2 = Text::new("Right click me too");
     let _context_menu2: ContextMenu<_, Message, Theme> = ContextMenu::new(underlay2, move || {
         Column::new()
-            .push(Widget::boxed(Text::new("Complex layout")))
+            .push(Text::new("Complex layout").boxed())
             .boxed()
     });
 }
@@ -331,7 +341,7 @@ fn context_menu_with_nested_elements() {
 
     let underlay = Text::new("Right click me");
     let _context_menu: ContextMenu<_, Message, Theme> = ContextMenu::new(underlay, || {
-        Container::new(Column::new().push(Widget::boxed(Text::new("Nested menu item")))).boxed()
+        Container::new(Column::new().push(Text::new("Nested menu item").boxed())).boxed()
     });
 }
 
@@ -522,10 +532,7 @@ fn context_menu_can_click_overlay_button() -> Result<(), Error> {
         let underlay = Text::new("Trigger");
         let overlay = || {
             Column::new()
-                .push(Widget::boxed(create_button(
-                    "Menu Action",
-                    Message::Action1,
-                )))
+                .push(create_button("Menu Action", Message::Action1).boxed())
                 .boxed()
         };
         ContextMenu::new(underlay, overlay).open(true).boxed()
@@ -561,9 +568,9 @@ fn context_menu_can_find_text_in_column_overlay_when_open() -> Result<(), Error>
         let underlay = Text::new("Right click me");
         let overlay = || {
             Column::new()
-                .push(Widget::boxed(Text::new("Item 1")))
-                .push(Widget::boxed(Text::new("Item 2")))
-                .push(Widget::boxed(Text::new("Item 3")))
+                .push(Text::new("Item 1").boxed())
+                .push(Text::new("Item 2").boxed())
+                .push(Text::new("Item 3").boxed())
                 .boxed()
         };
         ContextMenu::new(underlay, overlay).open(true).boxed()
@@ -588,8 +595,8 @@ fn context_menu_can_click_first_button_in_column_overlay() -> Result<(), Error> 
         let underlay = Text::new("Menu");
         let overlay = || {
             Column::new()
-                .push(Widget::boxed(create_button("Action 1", Message::Action1)))
-                .push(Widget::boxed(create_button("Action 2", Message::Action2)))
+                .push(create_button("Action 1", Message::Action1).boxed())
+                .push(create_button("Action 2", Message::Action2).boxed())
                 .boxed()
         };
         ContextMenu::new(underlay, overlay).open(true).boxed()
@@ -620,8 +627,8 @@ fn context_menu_can_click_second_button_in_column_overlay() -> Result<(), Error>
         let underlay = Text::new("Menu");
         let overlay = || {
             Column::new()
-                .push(Widget::boxed(create_button("Action 1", Message::Action1)))
-                .push(Widget::boxed(create_button("Action 2", Message::Action2)))
+                .push(create_button("Action 1", Message::Action1).boxed())
+                .push(create_button("Action 2", Message::Action2).boxed())
                 .boxed()
         };
         ContextMenu::new(underlay, overlay).open(true).boxed()
@@ -650,16 +657,18 @@ fn context_menu_overlay_operates_on_nested_elements() -> Result<(), Error> {
         let overlay = || {
             Container::new(
                 Column::new()
-                    .push(Widget::boxed(
+                    .push(
                         Row::new()
-                            .push(Widget::boxed(Text::new("Label 1")))
-                            .push(Widget::boxed(create_button("Button 1", Message::Action1))),
-                    ))
-                    .push(Widget::boxed(
+                            .push(Text::new("Label 1").boxed())
+                            .push(create_button("Button 1", Message::Action1).boxed())
+                            .boxed(),
+                    )
+                    .push(
                         Row::new()
-                            .push(Widget::boxed(Text::new("Label 2")))
-                            .push(Widget::boxed(create_button("Button 2", Message::Action2))),
-                    )),
+                            .push(Text::new("Label 2").boxed())
+                            .push(create_button("Button 2", Message::Action2).boxed())
+                            .boxed(),
+                    ),
             )
             .boxed()
         };
@@ -684,18 +693,24 @@ fn context_menu_multiple_instances_are_independently_searchable() -> Result<(), 
 
     let (mut app, _) = App::new(move || {
         Column::new()
-            .push(Widget::boxed(ContextMenu::new(
-                Text::new("Menu 1 Trigger"),
-                || Text::new("Menu 1 Content").boxed(),
-            )))
-            .push(Widget::boxed(ContextMenu::new(
-                Text::new("Menu 2 Trigger"),
-                || Text::new("Menu 2 Content").boxed(),
-            )))
-            .push(Widget::boxed(ContextMenu::new(
-                Text::new("Menu 3 Trigger"),
-                || Text::new("Menu 3 Content").boxed(),
-            )))
+            .push(
+                ContextMenu::new(Text::new("Menu 1 Trigger"), || {
+                    Text::new("Menu 1 Content").boxed()
+                })
+                .boxed(),
+            )
+            .push(
+                ContextMenu::new(Text::new("Menu 2 Trigger"), || {
+                    Text::new("Menu 2 Content").boxed()
+                })
+                .boxed(),
+            )
+            .push(
+                ContextMenu::new(Text::new("Menu 3 Trigger"), || {
+                    Text::new("Menu 3 Content").boxed()
+                })
+                .boxed(),
+            )
             .boxed()
     });
     let ui = simulator(&app);
@@ -790,7 +805,7 @@ fn context_menu_overlay_button_processes_message() -> Result<(), Error> {
         let underlay = Text::new("Trigger");
         let overlay = || {
             Column::new()
-                .push(Widget::boxed(create_button("Action", Message::Action1)))
+                .push(create_button("Action", Message::Action1).boxed())
                 .boxed()
         };
         ContextMenu::new(underlay, overlay).open(true).boxed()
@@ -829,9 +844,9 @@ fn context_menu_with_multiple_buttons_in_overlay() -> Result<(), Error> {
         let underlay = Text::new("Trigger");
         let overlay = || {
             Column::new()
-                .push(Widget::boxed(create_button("Action 1", Message::Action1)))
-                .push(Widget::boxed(create_button("Action 2", Message::Action2)))
-                .push(Widget::boxed(create_button("Other Action", Message::Other)))
+                .push(create_button("Action 1", Message::Action1).boxed())
+                .push(create_button("Action 2", Message::Action2).boxed())
+                .push(create_button("Other Action", Message::Other).boxed())
                 .boxed()
         };
         ContextMenu::new(underlay, overlay).open(true).boxed()
@@ -1397,7 +1412,7 @@ fn context_menu_click_button_inside_menu_produces_message() -> Result<(), Error>
         let underlay = Text::new("Trigger");
         let overlay = || {
             Column::new()
-                .push(Widget::boxed(create_button("Action", Message::Action1)))
+                .push(create_button("Action", Message::Action1).boxed())
                 .boxed()
         };
         ContextMenu::new(underlay, overlay).open(true).boxed()

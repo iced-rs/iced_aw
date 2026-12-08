@@ -238,18 +238,9 @@ fn drop_down_with_multiple_choices_first_option() -> Result<(), Error> {
         let underlay = create_button("Show Menu", Message::Expand);
 
         let overlay = Column::new()
-            .push(Widget::boxed(create_button(
-                "Choice 1",
-                Message::SelectOption(1),
-            )))
-            .push(Widget::boxed(create_button(
-                "Choice 2",
-                Message::SelectOption(2),
-            )))
-            .push(Widget::boxed(create_button(
-                "Choice 3",
-                Message::SelectOption(3),
-            )));
+            .push(create_button("Choice 1", Message::SelectOption(1)).boxed())
+            .push(create_button("Choice 2", Message::SelectOption(2)).boxed())
+            .push(create_button("Choice 3", Message::SelectOption(3)).boxed());
 
         DropDown::new(underlay, overlay, true).boxed()
     });
@@ -286,18 +277,9 @@ fn drop_down_with_multiple_choices_second_option() -> Result<(), Error> {
         let underlay = create_button("Show Menu", Message::Expand);
 
         let overlay = Column::new()
-            .push(Widget::boxed(create_button(
-                "Choice 1",
-                Message::SelectOption(1),
-            )))
-            .push(Widget::boxed(create_button(
-                "Choice 2",
-                Message::SelectOption(2),
-            )))
-            .push(Widget::boxed(create_button(
-                "Choice 3",
-                Message::SelectOption(3),
-            )));
+            .push(create_button("Choice 1", Message::SelectOption(1)).boxed())
+            .push(create_button("Choice 2", Message::SelectOption(2)).boxed())
+            .push(create_button("Choice 3", Message::SelectOption(3)).boxed());
 
         DropDown::new(underlay, overlay, true).boxed()
     });
@@ -327,18 +309,9 @@ fn drop_down_with_multiple_choices_third_option() -> Result<(), Error> {
         let underlay = create_button("Show Menu", Message::Expand);
 
         let overlay = Column::new()
-            .push(Widget::boxed(create_button(
-                "Choice 1",
-                Message::SelectOption(1),
-            )))
-            .push(Widget::boxed(create_button(
-                "Choice 2",
-                Message::SelectOption(2),
-            )))
-            .push(Widget::boxed(create_button(
-                "Choice 3",
-                Message::SelectOption(3),
-            )));
+            .push(create_button("Choice 1", Message::SelectOption(1)).boxed())
+            .push(create_button("Choice 2", Message::SelectOption(2)).boxed())
+            .push(create_button("Choice 3", Message::SelectOption(3)).boxed());
 
         DropDown::new(underlay, overlay, true).boxed()
     });
@@ -368,20 +341,11 @@ fn drop_down_menu_with_text_and_buttons() -> Result<(), Error> {
         let underlay = Text::new("Select an option");
 
         let overlay = Column::new()
-            .push(Widget::boxed(Text::new("Available Options:")))
-            .push(Widget::boxed(create_button(
-                "Option A",
-                Message::SelectOption(1),
-            )))
-            .push(Widget::boxed(create_button(
-                "Option B",
-                Message::SelectOption(2),
-            )))
-            .push(Widget::boxed(create_button(
-                "Option C",
-                Message::SelectOption(3),
-            )))
-            .push(Widget::boxed(Text::new("End of list")));
+            .push(Text::new("Available Options:").boxed())
+            .push(create_button("Option A", Message::SelectOption(1)).boxed())
+            .push(create_button("Option B", Message::SelectOption(2)).boxed())
+            .push(create_button("Option C", Message::SelectOption(3)).boxed())
+            .push(Text::new("End of list").boxed());
 
         DropDown::new(underlay, overlay, true).boxed()
     });
@@ -425,28 +389,18 @@ fn drop_down_with_rows_of_choices() -> Result<(), Error> {
         let underlay = Text::new("Color Picker");
 
         let overlay = Column::new()
-            .push(Widget::boxed(
+            .push(
                 Row::new()
-                    .push(Widget::boxed(create_button(
-                        "Red",
-                        Message::SelectOption(1),
-                    )))
-                    .push(Widget::boxed(create_button(
-                        "Green",
-                        Message::SelectOption(2),
-                    ))),
-            ))
-            .push(Widget::boxed(
+                    .push(create_button("Red", Message::SelectOption(1)).boxed())
+                    .push(create_button("Green", Message::SelectOption(2)).boxed())
+                    .boxed(),
+            )
+            .push(
                 Row::new()
-                    .push(Widget::boxed(create_button(
-                        "Blue",
-                        Message::SelectOption(3),
-                    )))
-                    .push(Widget::boxed(create_button(
-                        "Yellow",
-                        Message::SelectOption(4),
-                    ))),
-            ));
+                    .push(create_button("Blue", Message::SelectOption(3)).boxed())
+                    .push(create_button("Yellow", Message::SelectOption(4)).boxed())
+                    .boxed(),
+            );
 
         DropDown::new(underlay, overlay, true).boxed()
     });
@@ -688,14 +642,8 @@ fn drop_down_click_on_overlay_button_does_not_dismiss() -> Result<(), Error> {
         let underlay = Text::new("Menu");
 
         let overlay = Column::new()
-            .push(Widget::boxed(create_button(
-                "Option 1",
-                Message::SelectOption(1),
-            )))
-            .push(Widget::boxed(create_button(
-                "Option 2",
-                Message::SelectOption(2),
-            )));
+            .push(create_button("Option 1", Message::SelectOption(1)).boxed())
+            .push(create_button("Option 2", Message::SelectOption(2)).boxed());
 
         DropDown::new(underlay, overlay, true)
             .on_dismiss(Message::Dismiss)

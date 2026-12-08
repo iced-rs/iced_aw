@@ -77,22 +77,23 @@ impl DropDownExample {
 
     fn view(&self) -> Element<'_, Message> {
         let underlay = Row::new()
-            .push(Widget::boxed(Text::new(format!(
-                "Selected: {}",
-                self.selected
-            ))))
-            .push(Widget::boxed(
-                Button::new(Text::new("expand")).on_press(Message::Expand),
-            ))
+            .push(Text::new(format!("Selected: {}", self.selected)).boxed())
+            .push(
+                Button::new(Text::new("expand"))
+                    .on_press(Message::Expand)
+                    .boxed(),
+            )
             .spacing(8)
             .align_y(Vertical::Center);
 
         let options = Column::with_children(CHOICES.map(|choice| {
             Row::new()
-                .push(Widget::boxed(Text::new(choice.to_string())))
-                .push(Widget::boxed(
-                    Button::new(Text::new("choose")).on_press(Message::Select(choice)),
-                ))
+                .push(Text::new(choice.to_string()).boxed())
+                .push(
+                    Button::new(Text::new("choose"))
+                        .on_press(Message::Select(choice))
+                        .boxed(),
+                )
                 .spacing(6)
                 .align_y(Vertical::Center)
                 .boxed()
@@ -109,10 +110,12 @@ impl DropDownExample {
             .width(Length::Fill)
             .height(Length::Fill)
             .align_x(iced::Alignment::Center)
-            .push(Widget::boxed(drop_down))
-            .push(Widget::boxed(
-                button("Shouldn't not be clicked from overlay").on_press(Message::Rip),
-            ))
+            .push(drop_down.boxed())
+            .push(
+                button("Shouldn't not be clicked from overlay")
+                    .on_press(Message::Rip)
+                    .boxed(),
+            )
             .boxed()
     }
 }

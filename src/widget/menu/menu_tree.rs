@@ -90,7 +90,7 @@ where
     Theme: Catalog,
 {
     /// The widget of the [`Item`].
-    pub(super) item: Element<'a, Message, Theme, Renderer>,
+    pub(super) widget: Element<'a, Message, Theme, Renderer>,
     /// The [`Menu`] opened by the [`Item`].
     pub(super) menu: Option<Box<Menu<'a, Message, Theme, Renderer>>>,
     /// Whether clicking the [`Item`] closes the menus.
@@ -104,7 +104,7 @@ where
     /// Creates an [`Item`] with the given widget.
     pub fn new(item: impl Widget<Message, Theme, Renderer> + 'a) -> Self {
         Self {
-            item: item._boxed(),
+            widget: item._boxed(),
             menu: None,
             close_on_click: None,
         }
@@ -116,7 +116,7 @@ where
         menu: Menu<'a, Message, Theme, Renderer>,
     ) -> Self {
         Self {
-            item: item._boxed(),
+            widget: item._boxed(),
             menu: Some(Box::new(menu)),
             close_on_click: None,
         }

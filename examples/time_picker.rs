@@ -68,8 +68,8 @@ impl TimePickerExample {
         let row = Row::new()
             .align_y(Alignment::Center)
             .spacing(10)
-            .push(Widget::boxed(timepicker))
-            .push(Widget::boxed(Text::new(format!("Time: {}", self.time))));
+            .push(timepicker.boxed())
+            .push(Text::new(format!("Time: {}", self.time)).boxed());
 
         Container::new(row)
             .center_x(Length::Fill)

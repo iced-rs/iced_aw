@@ -50,17 +50,23 @@ impl Tab for FerrisTab {
                 .width(Length::Fit.max(600))
                 .padding(20)
                 .spacing(16)
-                .push(Widget::boxed(Text::new(if self.ferris_width == 500.0 {
-                    "Hugs!!!"
-                } else {
-                    "Pull me closer!"
-                })))
-                .push(Widget::boxed(ferris(self.ferris_width)))
-                .push(Widget::boxed(Slider::new(
-                    100.0..=500.0,
-                    self.ferris_width,
-                    FerrisMessage::ImageWidthChanged,
-                ))),
+                .push(
+                    Text::new(if self.ferris_width == 500.0 {
+                        "Hugs!!!"
+                    } else {
+                        "Pull me closer!"
+                    })
+                    .boxed(),
+                )
+                .push(ferris(self.ferris_width).boxed())
+                .push(
+                    Slider::new(
+                        100.0..=500.0,
+                        self.ferris_width,
+                        FerrisMessage::ImageWidthChanged,
+                    )
+                    .boxed(),
+                ),
         )
         .align_x(iced::alignment::Horizontal::Center)
         .boxed();

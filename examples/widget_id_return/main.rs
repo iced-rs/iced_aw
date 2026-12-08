@@ -56,13 +56,14 @@ impl NumberInputDemo {
             let lb_minute = Text::new(format!("Number Input {}:", id));
             let txt_minute = val.view(id, 1.0, 255.0, 0.5, Message::GenericF32Input, None);
 
-            column1 = column1.push(Widget::boxed(
+            column1 = column1.push(
                 Row::new()
                     .spacing(10)
                     .align_y(Alignment::Center)
                     .push(lb_minute.boxed())
-                    .push(txt_minute),
-            ));
+                    .push(txt_minute)
+                    .boxed(),
+            );
         }
 
         Container::new(column1)

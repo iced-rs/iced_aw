@@ -71,17 +71,17 @@ impl DropDownTest {
 
     fn dropdowns<'a>(expanded: &[bool; 8], offset: usize) -> Vec<Element<'a, Message>> {
         let underlay = |i: usize, opt: &drop_down::Alignment| {
-            Row::new().push(Widget::boxed(
-                Button::new(Text::new(format!("{opt:?}"))).on_press(Message::Toggle(i + offset)),
-            ))
+            Row::new().push(
+                Button::new(Text::new(format!("{opt:?}")))
+                    .on_press(Message::Toggle(i + offset))
+                    .boxed(),
+            )
         };
 
         let overlay = || {
             let options = Column::with_children((1..=60).map(|i| {
                 Row::new()
-                    .push(Widget::boxed(Text::new(format!(
-                        "{i:02}====================="
-                    ))))
+                    .push(Text::new(format!("{i:02}=====================")).boxed())
                     .boxed()
             }))
             .padding([0, 16]);
@@ -115,12 +115,8 @@ impl DropDownTest {
         let right = scrollable(inside_scrollable).width(Length::Fill);
 
         Row::new()
-            .push(Widget::boxed(
-                Container::new(plain).width(Length::FillPortion(1)),
-            ))
-            .push(Widget::boxed(
-                Container::new(right).width(Length::FillPortion(1)),
-            ))
+            .push(Container::new(plain).width(Length::FillPortion(1)).boxed())
+            .push(Container::new(right).width(Length::FillPortion(1)).boxed())
             .boxed()
     }
 }

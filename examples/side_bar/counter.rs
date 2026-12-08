@@ -50,17 +50,14 @@ impl Tab for CounterTab {
                 .width(Length::Fit.max(600))
                 .padding(20)
                 .spacing(16)
-                .push(Widget::boxed(
-                    Text::new(format!("Count: {}", self.value)).size(32),
-                ))
-                .push(Widget::boxed(
+                .push(Text::new(format!("Count: {}", self.value)).size(32).boxed())
+                .push(
                     Row::new()
                         .spacing(10)
                         .push(Button::new(Text::new("Decrease")).on_press(CounterMessage::Decrease))
-                        .push(
-                            Button::new(Text::new("Increase")).on_press(CounterMessage::Increase),
-                        ),
-                )),
+                        .push(Button::new(Text::new("Increase")).on_press(CounterMessage::Increase))
+                        .boxed(),
+                ),
         )
         .boxed();
 

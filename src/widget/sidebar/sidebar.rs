@@ -118,7 +118,7 @@ where
     /// The ids of the tabs.
     tab_indices: Vec<TabId>,
     /// How the labels are aligned in their tabs.
-    align_tabs: Alignment,
+    label_alignment: Alignment,
     /// Produces the message for a selected tab.
     on_select: Box<dyn Fn(TabId) -> Message>,
     /// Produces the message for a closed tab.
@@ -200,7 +200,7 @@ where
                 active_tab: 0,
                 tab_indices: tab_labels.iter().map(|(id, _)| id.clone()).collect(),
                 tab_labels: tab_labels.into_iter().map(|(_, label)| label).collect(),
-                align_tabs: Alignment::Start,
+                label_alignment: Alignment::Start,
                 on_select: Box::new(on_select),
                 on_close: None,
                 width: Length::Fit,
@@ -244,7 +244,7 @@ where
     /// Sets the alignment of the tabs for the [`Sidebar`].
     #[must_use]
     pub fn align_tabs(mut self, align: Alignment) -> Self {
-        self.tabs().align_tabs = align;
+        self.tabs().label_alignment = align;
         self
     }
 
@@ -513,7 +513,7 @@ where
         let text = (self.text_font.unwrap_or_default(), self.text_size);
         let close_side = self.close_size * 1.3 + 1.0;
         let (align_tabs, close_position, tab_height, padding, spacing, width) = (
-            self.align_tabs,
+            self.label_alignment,
             self.close_position,
             self.tab_height,
             self.padding,
@@ -858,7 +858,7 @@ where
     /// Sets the alignment of the tabs for the [`Sidebar`].
     #[must_use]
     pub fn align_tabs(mut self, align: Alignment) -> Self {
-        self.tabs().align_tabs = align;
+        self.tabs().label_alignment = align;
         self
     }
 

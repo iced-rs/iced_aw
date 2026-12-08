@@ -589,8 +589,14 @@ where
         if self.tree.children.len() < 2 {
             self.tree.children.resize_with(2, Tree::empty);
         }
-        Tree::diff::<Message, Theme, Renderer>(&mut self.tree.children[0], &mut self.cancel_button);
-        Tree::diff::<Message, Theme, Renderer>(&mut self.tree.children[1], &mut self.submit_button);
+        Tree::diff::<Message, Theme, Renderer>(
+            &mut self.tree.children[0],
+            &mut *self.cancel_button,
+        );
+        Tree::diff::<Message, Theme, Renderer>(
+            &mut self.tree.children[1],
+            &mut *self.submit_button,
+        );
 
         let fill = || space().width(Length::Fill).height(Length::Fill);
         let divider = if bounds.width > bounds.height {
@@ -865,7 +871,7 @@ where
             // Operate on cancel button
             if let Some(cancel_layout) = block2_children.next() {
                 Widget::operate(
-                    &mut self.cancel_button,
+                    &mut *self.cancel_button,
                     &mut self.tree.children[0],
                     cancel_layout.to_layout(),
                     &self.viewport,
@@ -877,7 +883,7 @@ where
             // Operate on submit button
             if let Some(submit_layout) = block2_children.next() {
                 Widget::operate(
-                    &mut self.submit_button,
+                    &mut *self.submit_button,
                     &mut self.tree.children[1],
                     submit_layout.to_layout(),
                     &self.viewport,
@@ -1017,7 +1023,7 @@ where
     // Pre-Buttons TODO: get rid of it
     let cancel_limits = block2_limits;
     let cancel_button = layout_widget(
-        &mut color_picker.cancel_button,
+        &mut *color_picker.cancel_button,
         &mut color_picker.tree.children[0],
         renderer,
         &cancel_limits,
@@ -1083,7 +1089,7 @@ where
 
     let cancel_limits = block2_limits.width(Length::Fill.max(button_max_width));
     let mut cancel_button = layout_widget(
-        &mut color_picker.cancel_button,
+        &mut *color_picker.cancel_button,
         &mut color_picker.tree.children[0],
         renderer,
         &cancel_limits,
@@ -1091,7 +1097,7 @@ where
 
     let submit_limits = block2_limits.width(Length::Fill.max(button_max_width));
     let mut submit_button = layout_widget(
-        &mut color_picker.submit_button,
+        &mut *color_picker.submit_button,
         &mut color_picker.tree.children[1],
         renderer,
         &submit_limits,

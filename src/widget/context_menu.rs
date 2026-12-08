@@ -504,7 +504,7 @@ mod tests {
     use super::*;
 
     #[derive(Clone)]
-    enum TestMessage {}
+    struct TestMessage;
 
     type TestContextMenu<'a> = ContextMenu<
         'a,

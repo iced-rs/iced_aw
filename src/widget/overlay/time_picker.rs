@@ -502,8 +502,14 @@ where
         if self.tree.children.len() < 2 {
             self.tree.children.resize_with(2, Tree::empty);
         }
-        Tree::diff::<Message, Theme, Renderer>(&mut self.tree.children[0], &mut self.cancel_button);
-        Tree::diff::<Message, Theme, Renderer>(&mut self.tree.children[1], &mut self.submit_button);
+        Tree::diff::<Message, Theme, Renderer>(
+            &mut self.tree.children[0],
+            &mut *self.cancel_button,
+        );
+        Tree::diff::<Message, Theme, Renderer>(
+            &mut self.tree.children[1],
+            &mut *self.submit_button,
+        );
 
         // Digital Clock
         let digital_clock_limits = limits;
@@ -512,7 +518,7 @@ where
         // Pre-Buttons TODO: get rid of it
         let cancel_limits = limits;
         let cancel_button = layout_widget(
-            &mut self.cancel_button,
+            &mut *self.cancel_button,
             &mut self.tree.children[0],
             renderer,
             &cancel_limits,
@@ -544,7 +550,7 @@ where
         let cancel_limits = limits.width(Length::Fill.max(button_max_width));
 
         let mut cancel_button = layout_widget(
-            &mut self.cancel_button,
+            &mut *self.cancel_button,
             &mut self.tree.children[0],
             renderer,
             &cancel_limits,
@@ -553,7 +559,7 @@ where
         let submit_limits = limits.width(Length::Fill.max(button_max_width));
 
         let mut submit_button = layout_widget(
-            &mut self.submit_button,
+            &mut *self.submit_button,
             &mut self.tree.children[1],
             renderer,
             &submit_limits,
@@ -981,7 +987,7 @@ where
         // Operate on cancel button
         if let Some(cancel_layout) = children.next() {
             Widget::operate(
-                &mut self.cancel_button,
+                &mut *self.cancel_button,
                 &mut self.tree.children[0],
                 cancel_layout.to_layout(),
                 &self.viewport,
@@ -993,7 +999,7 @@ where
         // Operate on submit button
         if let Some(submit_layout) = children.next() {
             Widget::operate(
-                &mut self.submit_button,
+                &mut *self.submit_button,
                 &mut self.tree.children[1],
                 submit_layout.to_layout(),
                 &self.viewport,

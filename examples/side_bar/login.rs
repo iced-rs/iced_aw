@@ -62,20 +62,22 @@ impl Tab for LoginTab {
                 .width(Length::Fit.max(600))
                 .padding(20)
                 .spacing(16)
-                .push(Widget::boxed(
+                .push(
                     TextInput::new("Username", &self.username)
                         .on_input(LoginMessage::UsernameChanged)
                         .padding(10)
-                        .size(32),
-                ))
-                .push(Widget::boxed(
+                        .size(32)
+                        .boxed(),
+                )
+                .push(
                     TextInput::new("Password", &self.password)
                         .on_input(LoginMessage::PasswordChanged)
                         .padding(10)
                         .size(32)
-                        .secure(true),
-                ))
-                .push(Widget::boxed(
+                        .secure(true)
+                        .boxed(),
+                )
+                .push(
                     Row::new()
                         .spacing(10)
                         .push(
@@ -87,8 +89,9 @@ impl Tab for LoginTab {
                             Button::new(Text::new("Login").align_x(Horizontal::Center))
                                 .width(Length::Fill)
                                 .on_press(LoginMessage::LoginPressed),
-                        ),
-                )),
+                        )
+                        .boxed(),
+                ),
         )
         .align_x(Horizontal::Center)
         .align_y(Vertical::Center)

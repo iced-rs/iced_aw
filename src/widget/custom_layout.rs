@@ -187,7 +187,7 @@ mod tests {
     use super::*;
 
     #[derive(Clone)]
-    enum TestMessage {}
+    struct TestMessage;
 
     type TestCustomLayout<'a> =
         CustomLayout<'a, TestMessage, iced_widget::Theme, iced_widget::Renderer>;

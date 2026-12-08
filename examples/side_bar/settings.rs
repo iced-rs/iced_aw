@@ -94,36 +94,40 @@ impl Tab for SettingsTab {
     fn content(&self) -> Element<'_, Self::Message> {
         let content: Element<'_, SettingsMessage> = Container::new(
             Column::new()
-                .push(Widget::boxed(Text::new("TabBar position:").size(20)))
-                .push(Widget::boxed(SidebarPosition::ALL.iter().cloned().fold(
-                    Column::new().padding(10).spacing(10),
-                    |column, position| {
-                        column.push(
-                            Radio::new(
-                                position,
-                                position,
-                                self.settings().sidebar_position,
-                                SettingsMessage::PositionSelected,
+                .push(Text::new("TabBar position:").size(20).boxed())
+                .push(
+                    SidebarPosition::ALL
+                        .iter()
+                        .cloned()
+                        .fold(Column::new().padding(10).spacing(10), |column, position| {
+                            column.push(
+                                Radio::new(
+                                    position,
+                                    position,
+                                    self.settings().sidebar_position,
+                                    SettingsMessage::PositionSelected,
+                                )
+                                .size(16),
                             )
-                            .size(16),
-                        )
-                    },
-                )))
-                .push(Widget::boxed(Text::new("TabBar color:").size(20)))
-                .push(Widget::boxed((0..6).fold(
-                    Column::new().padding(10).spacing(10),
-                    |column, id| {
-                        column.push(
-                            Radio::new(
-                                predefined_style(id),
-                                id,
-                                self.settings().sidebar_theme_id,
-                                SettingsMessage::ThemeSelected,
+                        })
+                        .boxed(),
+                )
+                .push(Text::new("TabBar color:").size(20).boxed())
+                .push(
+                    (0..6)
+                        .fold(Column::new().padding(10).spacing(10), |column, id| {
+                            column.push(
+                                Radio::new(
+                                    predefined_style(id),
+                                    id,
+                                    self.settings().sidebar_theme_id,
+                                    SettingsMessage::ThemeSelected,
+                                )
+                                .size(16),
                             )
-                            .size(16),
-                        )
-                    },
-                ))),
+                        })
+                        .boxed(),
+                ),
         )
         .boxed();
 

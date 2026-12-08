@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - (Breaking) Removed `NumberInput::icon`, since iced's `TextInput` no longer has icons.
 - (Breaking) Removed `menu::ScrollSpeed` and `MenuBar::scroll_speed`: long menus scroll with iced's `scrollable` now.
 - (Breaking) Removed `date_picker::State`, `core::overlay::Position` (layout nodes are gone from iced), and the public overlay types `DatePickerOverlay`, `ContextMenuOverlay`, `TimePickerOverlayButtons` and `ColorPickerOverlayButtons`.
-- Dropped the unused `web-time` dependency.
+- Dropped the unused `web-time` and `num-format` dependencies.
 
 ### Changed
 - (Breaking) Updated to iced `0.15.0-dev` at the current `master` (`82c1e9e`), which reworks the widget API:
@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `menu_bar` and `context_menu` styles no longer take a status at all: their style functions are `Fn(&Theme) -> Style`.
 - `TimePicker`, `ColorPicker`, `ContextMenu` and `DropDown` keep working as before on the new iced; their popups now draw above everything under them.
 - `Spinner` now derives its position from the time since it started, so it no longer drifts.
+- CI is one `CI` workflow, run on pull requests and on pushes to `main`. Its Linux jobs run in the `redhawk76/rust` image. Besides the tests on Linux, Windows and macOS, on stable Rust only, it fails on clippy warnings (with every feature, with none, and with each feature on its own) and on rustdoc warnings, and it builds the Nix dev shell when the flake changes. Pull requests that only touch docs or images skip the Rust checks. Its "All checks pass" job is required before merging into `main`.
 
 ### Fixed
 - `InnerBounds::Padding` computed the inner height from the outer width.

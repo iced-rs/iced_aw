@@ -167,9 +167,9 @@ impl DatePickerExample {
         let col1 = Column::new()
             .align_x(Alignment::Center)
             .spacing(10)
-            .push(Widget::boxed(Text::new("Default Theme")))
-            .push(Widget::boxed(picker1))
-            .push(Widget::boxed(Text::new(format!("Date: {}", self.date1))));
+            .push(Text::new("Default Theme").boxed())
+            .push(picker1.boxed())
+            .push(Text::new(format!("Date: {}", self.date1)).boxed());
 
         // Right: fuchsia accent style
         let picker2 = date_picker(
@@ -184,9 +184,9 @@ impl DatePickerExample {
         let col2 = Column::new()
             .align_x(Alignment::Center)
             .spacing(10)
-            .push(Widget::boxed(Text::new("Custom Fuchsia Theme")))
-            .push(Widget::boxed(picker2))
-            .push(Widget::boxed(Text::new(format!("Date: {}", self.date2))));
+            .push(Text::new("Custom Fuchsia Theme").boxed())
+            .push(picker2.boxed())
+            .push(Text::new(format!("Date: {}", self.date2)).boxed());
 
         let left = Container::new(col1)
             .center_x(Length::Fill)
@@ -197,8 +197,8 @@ impl DatePickerExample {
             .center_y(Length::Fill);
 
         Row::new()
-            .push(Widget::boxed(left))
-            .push(Widget::boxed(right))
+            .push(left.boxed())
+            .push(right.boxed())
             .width(Length::Fill)
             .height(Length::Fill)
             .boxed()

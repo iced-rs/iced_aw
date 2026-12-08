@@ -422,9 +422,10 @@ impl<'a, Message, Theme, Renderer> Lent<'a, Message, Theme, Renderer> {
     fn widget(&self) -> Ref<'_, Element<'a, Message, Theme, Renderer>> {
         drop(self.take());
 
-        Ref::map(self.widget.borrow(), |widget| match widget {
-            Some(widget) => widget,
-            None => unreachable!("the widget was just taken"),
+        Ref::map(self.widget.borrow(), |widget| {
+            widget
+                .as_ref()
+                .unwrap_or_else(|| unreachable!("the widget was just taken"))
         })
     }
 
@@ -432,10 +433,10 @@ impl<'a, Message, Theme, Renderer> Lent<'a, Message, Theme, Renderer> {
     fn widget_mut(&mut self) -> &mut Element<'a, Message, Theme, Renderer> {
         drop(self.take());
 
-        match self.widget.get_mut() {
-            Some(widget) => widget,
-            None => unreachable!("the widget was just taken"),
-        }
+        self.widget
+            .get_mut()
+            .as_mut()
+            .unwrap_or_else(|| unreachable!("the widget was just taken"))
     }
 }
 

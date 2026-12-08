@@ -150,8 +150,8 @@ trait Tab {
     fn view(&self) -> Element<'_, Self::Message> {
         let column = Column::new()
             .spacing(20)
-            .push(Widget::boxed(Text::new(self.title()).size(HEADER_SIZE)))
-            .push(Widget::boxed(self.content()))
+            .push(Text::new(self.title()).size(HEADER_SIZE).boxed())
+            .push(self.content().boxed())
             .align_x(iced::Alignment::Center);
 
         Container::new(column)

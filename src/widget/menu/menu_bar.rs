@@ -103,7 +103,7 @@ where
 {
     fn from(item: Item<'a, Message, Theme, Renderer>) -> Self {
         Self {
-            slot: Slot::from_element(item.item),
+            slot: Slot::from_element(item.widget),
             menu: item.menu.map(|menu| Panel::from(*menu)),
             close_on_click: item.close_on_click,
         }
@@ -827,7 +827,7 @@ mod tests {
         assert_eq!(state.path, [0]);
 
         let _ = interact(&menu_bar, &mut state, Interaction::Press(path(&[0])));
-        assert!(state.path.is_empty());
+        assert_eq!(state.path, [] as [usize; 0]);
     }
 
     #[test]
@@ -836,7 +836,7 @@ mod tests {
         let mut state = State::default();
 
         let _ = interact(&menu_bar, &mut state, Interaction::Enter(path(&[1]), None));
-        assert!(state.path.is_empty());
+        assert_eq!(state.path, [] as [usize; 0]);
 
         let _ = interact(&menu_bar, &mut state, Interaction::Press(path(&[0])));
         let _ = interact(&menu_bar, &mut state, Interaction::Enter(path(&[1]), None));
@@ -871,7 +871,7 @@ mod tests {
 
         let _ = interact(&menu_bar, &mut state, Interaction::Press(path(&[0])));
         let _ = interact(&menu_bar, &mut state, Interaction::Release(path(&[0, 0])));
-        assert!(state.path.is_empty());
+        assert_eq!(state.path, [] as [usize; 0]);
 
         let menu_bar = self::menu_bar();
         let _ = interact(&menu_bar, &mut state, Interaction::Press(path(&[0])));
@@ -886,7 +886,7 @@ mod tests {
 
         let _ = interact(&menu_bar, &mut state, Interaction::Press(path(&[0])));
         let _ = interact(&menu_bar, &mut state, Interaction::Outside(0));
-        assert!(state.path.is_empty());
+        assert_eq!(state.path, [] as [usize; 0]);
     }
 
     #[test]

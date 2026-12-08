@@ -82,8 +82,8 @@ struct Picker<'a, Message, Theme, Renderer>
 where
     Theme: Catalog,
 {
-    /// Show the picker.
-    show_picker: bool,
+    /// Whether the picker is open.
+    open: bool,
     /// The date to show.
     date: NaiveDate,
     /// The underlying element.
@@ -240,7 +240,7 @@ where
     {
         Self {
             instance: Instance::new(Picker {
-                show_picker,
+                open: show_picker,
                 date: date.into().into(),
                 underlay: Slot::new(underlay),
                 on_cancel,
@@ -342,7 +342,7 @@ where
 
     fn diff(&mut self, state: &mut State) {
         // The calendar starts over from the given date every time it opens.
-        if !self.show_picker {
+        if !self.open {
             *state = State::default();
         }
     }
@@ -354,7 +354,7 @@ where
         _bounds: Rectangle,
         _cursor: mouse::Cursor,
     ) -> Action<Interaction<Message>> {
-        if !self.show_picker || state.focus == Focus::None {
+        if !self.open || state.focus == Focus::None {
             return Action::none();
         }
 
@@ -397,7 +397,7 @@ where
     ) -> impl iced_widget::Widget<Interaction<Message>, Theme, Renderer> + 'a {
         let underlay = self.underlay.lend()._map(Interaction::Underlay);
 
-        let calendar = self.show_picker.then(|| {
+        let calendar = self.open.then(|| {
             opaque(calendar_overlay(
                 self.shown(state),
                 state.focus,
@@ -526,6 +526,9 @@ where
     ._boxed()
 }
 
+/// Gives the icon size a style asks for, if any.
+type StyledSize<'a, Theme> = Box<dyn Fn(&Theme) -> Option<f32> + 'a>;
+
 /// The icon of the cancel or submit button, drawn at the size the style asks
 /// for, which is only known once there is a theme to draw with.
 struct ButtonIcon<'a, Theme> {
@@ -538,7 +541,7 @@ struct ButtonIcon<'a, Theme> {
     /// The size the icon is laid out with.
     size: Pixels,
     /// The size the style asks for, if any.
-    styled_size: Box<dyn Fn(&Theme) -> Option<f32> + 'a>,
+    styled_size: StyledSize<'a, Theme>,
 }
 
 impl<Theme> iced_core::widget::Meta for ButtonIcon<'_, Theme> {}
@@ -897,7 +900,7 @@ mod tests {
         let date_picker = date_picker(false, Date::from_ymd(2024, 6, 15));
         let picker = picker(&date_picker);
 
-        assert!(!picker.show_picker);
+        assert!(!picker.open);
         assert_eq!(
             picker.date,
             NaiveDate::from_ymd_opt(2024, 6, 15).unwrap_or_default()
@@ -909,7 +912,7 @@ mod tests {
     fn date_picker_show_picker_true() {
         let date_picker = date_picker(true, Date::from_ymd(2024, 1, 1));
 
-        assert!(picker(&date_picker).show_picker);
+        assert!(picker(&date_picker).open);
     }
 
     #[test]
