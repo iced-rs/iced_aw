@@ -2,15 +2,13 @@
 //!
 //! *This API requires the following crate features to be activated: `color_picker`*
 
-use self::style::{Status, StyleFn};
+use self::style::color_picker::{Status, StyleFn};
 
-use super::overlay::color_picker::{
-    self, ColorBarDragged, ColorPickerOverlay, ColorPickerOverlayButtons,
-};
+use super::overlay::color_picker::{self, ColorBarDragged, ColorPickerOverlay};
 
 use iced_core::{
-    Color, Element, Event, Layout, Length, Point, Rectangle, Shell, Vector, Widget,
-    layout::{Limits, Node},
+    Color, Element, Event, Layout, Length, Point, Rectangle, Shell, Size, Vector, Widget,
+    layout::Limits,
     mouse::{self, Cursor},
     overlay, renderer,
     widget::{
@@ -50,7 +48,7 @@ pub use crate::style::{self, color_picker::Style};
 pub struct ColorPicker<'a, Message, Theme = iced_widget::Theme>
 where
     Message: Clone,
-    Theme: style::color_picker::Catalog + iced_widget::button::Catalog,
+    Theme: style::color_picker::Catalog + iced_widget::button::Catalog + iced_widget::text::Catalog,
 {
     /// Show the picker.
     show_picker: bool,
@@ -58,16 +56,15 @@ where
     color: Color,
     /// The underlying element.
     underlay: Element<'a, Message, Theme, Renderer>,
-    /// The message that is sent if the cancel button of the [`ColorPickerOverlay`] is pressed.
-    on_cancel: Message,
+    /// The cancel and submit buttons of the overlay, kept here so they
+    /// remember their status between frames.
+    buttons: [iced_widget::Button<'a, Message, iced_widget::Text<'a, Theme>, Theme>; 2],
     /// The function that produces a message when the submit button of the [`ColorPickerOverlay`] is pressed.
     on_submit: Box<dyn Fn(Color) -> Message>,
     /// Optional function that produces a message when the color changes during selection (real-time updates).
     on_color_change: Option<Box<dyn Fn(Color) -> Message>>,
     /// The style of the [`ColorPickerOverlay`].
     class: <Theme as style::color_picker::Catalog>::Class<'a>,
-    /// The buttons of the overlay.
-    overlay_state: Element<'a, Message, Theme, Renderer>,
 }
 
 impl<'a, Message, Theme> ColorPicker<'a, Message, Theme>
@@ -89,26 +86,24 @@ where
     ///         is pressed.
     ///     * a function that will be called when the submit button of the [`ColorPicker`]
     ///         is pressed, which takes the picked [`Color`] value.
-    pub fn new<U, F>(
+    pub fn new<F>(
         show_picker: bool,
         color: Color,
-        underlay: U,
+        underlay: impl Widget<Message, Theme, Renderer> + 'a,
         on_cancel: Message,
         on_submit: F,
     ) -> Self
     where
-        U: Into<Element<'a, Message, Theme, Renderer>>,
         F: 'static + Fn(Color) -> Message,
     {
         Self {
             show_picker,
             color,
-            underlay: underlay.into(),
-            on_cancel,
+            underlay: underlay._boxed(),
+            buttons: color_picker::buttons(on_cancel),
             on_submit: Box::new(on_submit),
             on_color_change: None,
             class: <Theme as style::color_picker::Catalog>::default(),
-            overlay_state: ColorPickerOverlayButtons::default().into(),
         }
     }
 
@@ -126,9 +121,9 @@ where
     #[must_use]
     pub fn style(mut self, style: impl Fn(&Theme, Status) -> Style + 'a) -> Self
     where
-        <Theme as style::color_picker::Catalog>::Class<'a>: From<StyleFn<'a, Theme, Style>>,
+        <Theme as style::color_picker::Catalog>::Class<'a>: From<StyleFn<'a, Theme>>,
     {
-        self.class = (Box::new(style) as StyleFn<'a, Theme, Style>).into();
+        self.class = (Box::new(style) as StyleFn<'a, Theme>).into();
         self
     }
 
@@ -181,6 +176,13 @@ impl State {
     }
 }
 
+impl<Message, Theme> iced_core::widget::Meta for ColorPicker<'_, Message, Theme>
+where
+    Message: Clone,
+    Theme: style::color_picker::Catalog + iced_widget::button::Catalog + iced_widget::text::Catalog,
+{
+}
+
 impl<'a, Message, Theme> Widget<Message, Theme, Renderer> for ColorPicker<'a, Message, Theme>
 where
     Message: 'static + Clone,
@@ -202,55 +204,57 @@ where
 
         color_picker_state.synchronize(self.show_picker, self.color);
 
-        tree.diff_children(&mut [&mut self.underlay, &mut self.overlay_state]);
+        // The second child holds the trees of the overlay, which it diffs itself.
+        if tree.children.len() != 2 {
+            tree.children = vec![Tree::new(&self.underlay), Tree::empty()];
+        }
+
+        tree.children[0].diff(&mut self.underlay);
     }
 
-    fn size(&self) -> iced_core::Size<Length> {
-        self.underlay.as_widget().size()
+    fn size(&self) -> Size<Length> {
+        self.underlay.size()
     }
 
-    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) -> Node {
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) {
         self.underlay
-            .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, limits)
+            .layout(&mut tree.children[0], renderer, limits);
+        tree.children[0].translation = Vector::ZERO;
+        tree.size = tree.children[0].size;
     }
 
     fn update(
         &mut self,
         state: &mut Tree,
         event: &Event,
-        layout: Layout<'_>,
+        layout: Layout,
         cursor: Cursor,
         renderer: &Renderer,
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        self.underlay.as_widget_mut().update(
-            &mut state.children[0],
-            event,
-            layout,
-            cursor,
-            renderer,
-            shell,
-            viewport,
-        );
+        if let Some((layout, tree)) = layout.iter_mut(&mut state.children).next() {
+            self.underlay
+                .update(tree, event, layout, cursor, renderer, shell, viewport);
+        }
     }
 
     fn mouse_interaction(
         &self,
         state: &Tree,
-        layout: Layout<'_>,
+        layout: Layout,
         cursor: Cursor,
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        self.underlay.as_widget().mouse_interaction(
-            &state.children[0],
-            layout,
-            cursor,
-            viewport,
-            renderer,
-        )
+        layout
+            .iter(&state.children)
+            .next()
+            .map(|(layout, tree)| {
+                self.underlay
+                    .mouse_interaction(tree, layout, cursor, viewport, renderer)
+            })
+            .unwrap_or_default()
     }
 
     fn draw(
@@ -259,83 +263,74 @@ where
         renderer: &mut Renderer,
         theme: &Theme,
         style: &renderer::Style,
-        layout: Layout<'_>,
+        layout: Layout,
         cursor: Cursor,
         viewport: &Rectangle,
     ) {
-        self.underlay.as_widget().draw(
-            &state.children[0],
-            renderer,
-            theme,
-            style,
-            layout,
-            cursor,
-            viewport,
-        );
+        if let Some((layout, tree)) = layout.iter(&state.children).next() {
+            self.underlay
+                .draw(tree, renderer, theme, style, layout, cursor, viewport);
+        }
     }
 
-    fn operate<'b>(
-        &'b mut self,
-        state: &'b mut Tree,
-        layout: Layout<'_>,
+    fn operate(
+        &mut self,
+        state: &mut Tree,
+        layout: Layout,
+        viewport: &Rectangle,
         renderer: &Renderer,
-        operation: &mut dyn Operation<()>,
+        operation: &mut dyn Operation,
     ) {
-        self.underlay
-            .as_widget_mut()
-            .operate(&mut state.children[0], layout, renderer, operation);
+        if let Some((layout, tree)) = layout.iter_mut(&mut state.children).next() {
+            self.underlay
+                .operate(tree, layout, viewport, renderer, operation);
+        }
     }
 
     fn overlay<'b>(
         &'b mut self,
         tree: &'b mut Tree,
-        layout: Layout<'b>,
+        layout: Layout,
         renderer: &Renderer,
         viewport: &Rectangle,
         translation: Vector,
-    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        let picker_state: &mut State = tree.state.downcast_mut();
+        window: Size,
+    ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
+        let Tree {
+            state, children, ..
+        } = tree;
+        let [underlay_tree, overlay_tree] = children.as_mut_slice() else {
+            return Vec::new();
+        };
 
         if !self.show_picker {
-            return self.underlay.as_widget_mut().overlay(
-                &mut tree.children[0],
+            return self.underlay.overlay(
+                underlay_tree,
                 layout,
                 renderer,
                 viewport,
                 translation,
+                window,
             );
         }
 
-        let bounds = layout.bounds();
+        let picker_state: &mut State = state.downcast_mut();
+        let bounds = layout.bounds() + translation;
         let position = Point::new(bounds.center_x(), bounds.center_y());
 
-        Some(
+        vec![
             ColorPickerOverlay::new(
                 picker_state,
-                self.on_cancel.clone(),
+                &mut self.buttons,
                 &self.on_submit,
                 self.on_color_change.as_deref(),
                 position,
                 &self.class,
-                &mut tree.children[1],
+                overlay_tree,
                 *viewport,
             )
-            .overlay(),
-        )
-    }
-}
-
-impl<'a, Message, Theme> From<ColorPicker<'a, Message, Theme>>
-    for Element<'a, Message, Theme, Renderer>
-where
-    Message: 'static + Clone,
-    Theme: 'a
-        + style::color_picker::Catalog
-        + iced_widget::button::Catalog
-        + iced_widget::text::Catalog,
-{
-    fn from(color_picker: ColorPicker<'a, Message, Theme>) -> Self {
-        Element::new(color_picker)
+            .overlay(renderer, window),
+        ]
     }
 }
 
@@ -351,7 +346,9 @@ mod tests {
 
     type TestColorPicker<'a> = ColorPicker<'a, TestMessage, iced_widget::Theme>;
 
-    fn create_test_button() -> iced_widget::Button<'static, TestMessage, iced_widget::Theme> {
+    fn create_test_button()
+    -> iced_widget::Button<'static, TestMessage, iced_widget::Text<'static>, iced_widget::Theme>
+    {
         iced_widget::button(iced_widget::text::Text::new("Pick"))
     }
 

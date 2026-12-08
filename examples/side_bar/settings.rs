@@ -1,10 +1,11 @@
 use crate::{Icon, Message, Tab};
+use iced::Widget;
 use iced::{
     Element,
     widget::{Column, Container, Radio, Text},
 };
 use iced_aw::sidebar::TabLabel;
-use iced_aw::style::{StyleFn, sidebar};
+use iced_aw::style::sidebar::{self, StyleFn};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SidebarPosition {
     #[default]
@@ -93,8 +94,8 @@ impl Tab for SettingsTab {
     fn content(&self) -> Element<'_, Self::Message> {
         let content: Element<'_, SettingsMessage> = Container::new(
             Column::new()
-                .push(Text::new("TabBar position:").size(20))
-                .push(SidebarPosition::ALL.iter().cloned().fold(
+                .push(Widget::boxed(Text::new("TabBar position:").size(20)))
+                .push(Widget::boxed(SidebarPosition::ALL.iter().cloned().fold(
                     Column::new().padding(10).spacing(10),
                     |column, position| {
                         column.push(
@@ -107,10 +108,11 @@ impl Tab for SettingsTab {
                             .size(16),
                         )
                     },
-                ))
-                .push(Text::new("TabBar color:").size(20))
-                .push(
-                    (0..6).fold(Column::new().padding(10).spacing(10), |column, id| {
+                )))
+                .push(Widget::boxed(Text::new("TabBar color:").size(20)))
+                .push(Widget::boxed((0..6).fold(
+                    Column::new().padding(10).spacing(10),
+                    |column, id| {
                         column.push(
                             Radio::new(
                                 predefined_style(id),
@@ -120,12 +122,12 @@ impl Tab for SettingsTab {
                             )
                             .size(16),
                         )
-                    }),
-                ),
+                    },
+                ))),
         )
-        .into();
+        .boxed();
 
-        content.map(Message::Settings)
+        content.map(Message::Settings).boxed()
     }
 }
 
@@ -141,7 +143,7 @@ fn predefined_style(index: usize) -> String {
     }
 }
 
-pub fn style_from_index(index: usize) -> StyleFn<'static, iced::Theme, sidebar::Style> {
+pub fn style_from_index(index: usize) -> StyleFn<'static, iced::Theme> {
     match index {
         0 => Box::new(sidebar::primary),
         1 => Box::new(sidebar::dark),

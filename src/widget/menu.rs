@@ -60,7 +60,7 @@
 //! use iced_aw::menu::{Menu, Item, MenuBar};
 //! use iced_aw::{menu_bar, menu_items};
 //!
-//! let menu_template = |items| Menu::new(items).max_width(180.0).offset(6.0);
+//! let menu_template = |items| Menu::new(items).width(180.0).offset(6.0);
 //!
 //! let menu_bar: MenuBar<'_, (), iced_widget::Theme, iced::Renderer> = menu_bar!(
 //!     (button("Menu 1"),menu_template(menu_items!(
@@ -100,7 +100,7 @@
 //!
 //! macro_rules! menu_template {
 //!     ($($x:tt)+) => {
-//!         menu!($($x)+).max_width(180.0).offset(6.0)
+//!         menu!($($x)+).width(180.0).offset(6.0)
 //!     };
 //! }
 //!
@@ -133,7 +133,7 @@
 //!     Theme: iced_aw::menu::Catalog,
 //!     Renderer: iced_core::Renderer,
 //! {
-//!     menu.max_width(180.0).offset(6.0)
+//!     menu.width(180.0).offset(6.0)
 //! }
 //!
 //! let m: Menu<'_, (), iced_widget::Theme, iced::Renderer> = menu_template(menu!(
@@ -147,13 +147,30 @@
 //! take a look at the menu example in the iced_aw repo
 //!
 
-mod common;
-mod flex;
+//! ## How it works
+//!
+//! The [`MenuBar`] is an iced [`Component`](iced_widget::Component). It keeps
+//! which menus are open in its own state, and shows each open [`Menu`] as a
+//! popup of stock iced widgets next to the [`Item`] it belongs to.
+
+mod areas;
 mod menu_bar;
-mod menu_bar_overlay;
 mod menu_tree;
 
 pub use crate::style::menu_bar::{Catalog, Style, primary};
-pub use common::{DrawPath, ScrollSpeed};
 pub use menu_bar::MenuBar;
 pub use menu_tree::{Item, Menu};
+
+/// How the [`Item`]s on the path to the open [`Menu`]s are highlighted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DrawPath {
+    /// The items are drawn as if the mouse were over them.
+    #[default]
+    FakeHovering,
+    /// A rectangle in the `path` style of the [`MenuBar`] is drawn behind
+    /// the items, which need transparent backgrounds for it to show.
+    ///
+    /// Depending on the style you're going for, you may have to keep the
+    /// styling of the path in sync with the styling of the items yourself.
+    Backdrop,
+}

@@ -1,4 +1,7 @@
 mod login;
+#[path = "../shared/screenshot.rs"]
+mod screenshot;
+use iced::Widget;
 use iced::{
     Element, Font, Length,
     alignment::{Horizontal, Vertical},
@@ -41,14 +44,14 @@ impl From<Icon> for char {
 }
 
 fn main() -> iced::Result {
-    iced::application(
+    let application = iced::application(
         TabBarExample::default,
         TabBarExample::update,
         TabBarExample::view,
     )
-    .font(ICED_AW_FONT_BYTES)
-    .font(ICON_BYTES)
-    .run()
+    .fonts([ICED_AW_FONT_BYTES, ICON_BYTES]);
+
+    screenshot::run(application, &[])
 }
 
 #[derive(Default)]
@@ -133,7 +136,7 @@ impl TabBarExample {
                 SidebarPosition::Start => iced_aw::sidebar::SidebarPosition::Start,
                 SidebarPosition::End => iced_aw::sidebar::SidebarPosition::End,
             })
-            .into()
+            .boxed()
     }
 }
 
@@ -147,8 +150,8 @@ trait Tab {
     fn view(&self) -> Element<'_, Self::Message> {
         let column = Column::new()
             .spacing(20)
-            .push(Text::new(self.title()).size(HEADER_SIZE))
-            .push(self.content())
+            .push(Widget::boxed(Text::new(self.title()).size(HEADER_SIZE)))
+            .push(Widget::boxed(self.content()))
             .align_x(iced::Alignment::Center);
 
         Container::new(column)
@@ -157,7 +160,7 @@ trait Tab {
             .align_x(Horizontal::Center)
             .align_y(Vertical::Center)
             .padding(TAB_PADDING)
-            .into()
+            .boxed()
     }
 
     fn content(&self) -> Element<'_, Self::Message>;

@@ -6,6 +6,9 @@ pub use helpers::*;
 
 pub mod overlay;
 
+pub(crate) mod anchored;
+pub(crate) mod component;
+
 pub mod common;
 
 pub use common::InnerBounds;
@@ -29,11 +32,6 @@ pub use date_picker::DatePicker;
 pub mod time_picker;
 #[cfg(feature = "time_picker")]
 pub use time_picker::TimePicker;
-
-#[cfg(feature = "wrap")]
-pub mod wrap;
-#[cfg(feature = "wrap")]
-pub use wrap::Wrap;
 
 #[cfg(feature = "menu")]
 pub mod menu;

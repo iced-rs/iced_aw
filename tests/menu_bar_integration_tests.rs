@@ -11,6 +11,7 @@
 #[macro_use]
 mod common;
 
+use iced::Widget as _;
 use iced_aw::menu::Menu;
 use iced_aw::{menu_bar, menu_items};
 use iced_test::Error;
@@ -40,7 +41,7 @@ fn menu_bar_can_find_items() -> Result<(), Error> {
             (Text::new("Edit")),
             (Text::new("View"))
         )
-        .into()
+        .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -53,7 +54,7 @@ fn menu_bar_can_find_items() -> Result<(), Error> {
 
 #[test]
 fn menu_bar_with_single_item() {
-    run_test_and_find(|| menu_bar!((Text::new("File"))).into(), "File");
+    run_test_and_find(|| menu_bar!((Text::new("File"))).boxed(), "File");
 }
 
 #[test]
@@ -65,7 +66,7 @@ fn menu_bar_with_multiple_items() -> Result<(), Error> {
             (Text::new("View")),
             (Text::new("Help"))
         )
-        .into()
+        .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -92,7 +93,7 @@ fn menu_bar_with_submenu() {
                 (button(Text::new("Save")).on_press(Message::FileSave))
             ));
 
-            menu_bar!((Text::new("File"), file_menu)).into()
+            menu_bar!((Text::new("File"), file_menu)).boxed()
         },
         "File",
     );
@@ -107,7 +108,7 @@ fn menu_bar_clicking_item_shows_submenu() -> Result<(), Error> {
             (button(Text::new("Save")).on_press(Message::FileSave))
         ));
 
-        menu_bar!((Text::new("File"), file_menu)).into()
+        menu_bar!((Text::new("File"), file_menu)).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -157,7 +158,7 @@ fn menu_bar_with_multiple_menus() -> Result<(), Error> {
             (Text::new("File"), file_menu),
             (Text::new("Edit"), edit_menu)
         )
-        .into()
+        .boxed()
     });
 
     let ui = simulator(&app);
@@ -183,7 +184,7 @@ fn menu_bar_keyboard_navigation_in_menu() -> Result<(), Error> {
             (button(Text::new("Save")).on_press(Message::FileSave))
         ));
 
-        menu_bar!((Text::new("File"), file_menu)).into()
+        menu_bar!((Text::new("File"), file_menu)).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -216,7 +217,7 @@ fn menu_bar_clicking_outside_closes_menu() -> Result<(), Error> {
             (button(Text::new("New")).on_press(Message::FileNew))
         ));
 
-        menu_bar!((Text::new("File"), file_menu)).into()
+        menu_bar!((Text::new("File"), file_menu)).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -244,7 +245,7 @@ fn menu_bar_with_buttons_and_text() -> Result<(), Error> {
             (button(Text::new("Open")).on_press(Message::FileOpen))
         ));
 
-        menu_bar!((Text::new("File"), file_menu)).into()
+        menu_bar!((Text::new("File"), file_menu)).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -265,7 +266,7 @@ fn menu_bar_with_buttons_and_text() -> Result<(), Error> {
 
 #[test]
 fn menu_bar_with_empty_text() -> Result<(), Error> {
-    let (mut app, _) = App::new(|| menu_bar!((Text::new(""))).into());
+    let (mut app, _) = App::new(|| menu_bar!((Text::new(""))).boxed());
 
     let ui = simulator(&app);
     for message in ui.into_messages() {
@@ -285,7 +286,7 @@ fn menu_bar_with_unicode_text() -> Result<(), Error> {
             (Text::new("编辑")),
             (Text::new("🎨 View"))
         )
-        .into()
+        .boxed()
     });
 
     let ui = simulator(&app);
@@ -311,7 +312,7 @@ fn menu_bar_with_custom_spacing() -> Result<(), Error> {
     let (mut app, _) = App::new(|| {
         menu_bar!((Text::new("File")), (Text::new("Edit")))
             .spacing(20.0)
-            .into()
+            .boxed()
     });
 
     let ui = simulator(&app);
@@ -332,7 +333,7 @@ fn menu_bar_with_custom_spacing() -> Result<(), Error> {
 
 #[test]
 fn menu_bar_with_custom_padding() -> Result<(), Error> {
-    let (mut app, _) = App::new(|| menu_bar!((Text::new("File"))).padding(10.0).into());
+    let (mut app, _) = App::new(|| menu_bar!((Text::new("File"))).padding(10.0).boxed());
 
     let ui = simulator(&app);
     process_messages(ui, &mut app);
@@ -342,6 +343,132 @@ fn menu_bar_with_custom_padding() -> Result<(), Error> {
         ui.find("File").is_ok(),
         "Should find File with custom padding"
     );
+
+    Ok(())
+}
+
+// ============================================================================
+// Behavior of the open menus
+// ============================================================================
+
+/// Moves the mouse cursor to the given position, as a user would.
+fn move_to(ui: &mut iced_test::Simulator<'_, Message>, position: iced::Point) {
+    ui.point_at(position);
+    let _ = ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+        position,
+    })]);
+}
+
+/// Moves the mouse cursor to the center of the text, as a user would.
+fn move_over(ui: &mut iced_test::Simulator<'_, Message>, text: &str) -> Result<(), Error> {
+    let center = ui
+        .find(text)?
+        .visible_bounds()
+        .map(|bounds| bounds.center())
+        .unwrap_or_default();
+    move_to(ui, center);
+    Ok(())
+}
+
+/// File > (New, Recent > (One, Two)), Edit > (Cut)
+fn nested_menus(close_on_item_click: bool) -> iced::Element<'static, Message> {
+    let recent = Menu::new(menu_items!(
+        (button(Text::new("One")).on_press(Message::FileOpen)),
+        (button(Text::new("Two")).on_press(Message::FileOpen))
+    ));
+    let file = Menu::new(menu_items!(
+        (button(Text::new("New")).on_press(Message::FileNew)),
+        (Text::new("Recent"), recent)
+    ));
+    let edit = Menu::new(menu_items!(
+        (button(Text::new("Cut")).on_press(Message::EditCut))
+    ));
+
+    menu_bar!((Text::new("File"), file), (Text::new("Edit"), edit))
+        .close_on_item_click_global(close_on_item_click)
+        .boxed()
+}
+
+#[test]
+fn menu_bar_clicking_an_open_item_closes_its_menu() -> Result<(), Error> {
+    let (app, _) = App::new(|| nested_menus(false));
+    let mut ui = simulator(&app);
+
+    let _ = ui.click("File")?;
+    assert!(ui.find("New").is_ok(), "the menu should open");
+
+    let _ = ui.click("File")?;
+    assert!(ui.find("New").is_err(), "the menu should close again");
+
+    Ok(())
+}
+
+#[test]
+fn menu_bar_hovering_the_bar_switches_menus() -> Result<(), Error> {
+    let (app, _) = App::new(|| nested_menus(false));
+    let mut ui = simulator(&app);
+
+    let _ = ui.click("File")?;
+    move_over(&mut ui, "Edit")?;
+
+    assert!(ui.find("Cut").is_ok(), "the Edit menu should open");
+    assert!(ui.find("New").is_err(), "the File menu should close");
+
+    Ok(())
+}
+
+#[test]
+fn menu_bar_hovering_an_item_opens_its_menu() -> Result<(), Error> {
+    let (app, _) = App::new(|| nested_menus(false));
+    let mut ui = simulator(&app);
+
+    let _ = ui.click("File")?;
+    move_over(&mut ui, "Recent")?;
+
+    assert!(ui.find("One").is_ok(), "the nested menu should open");
+
+    Ok(())
+}
+
+#[test]
+fn menu_bar_items_produce_their_messages() -> Result<(), Error> {
+    let (app, _) = App::new(|| nested_menus(true));
+    let mut ui = simulator(&app);
+
+    let _ = ui.click("File")?;
+    let _ = ui.click("New")?;
+
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert_eq!(messages, vec![Message::FileNew]);
+
+    Ok(())
+}
+
+#[test]
+fn menu_bar_closes_on_item_click_when_asked_to() -> Result<(), Error> {
+    let (app, _) = App::new(|| nested_menus(true));
+    let mut ui = simulator(&app);
+
+    let _ = ui.click("File")?;
+    let _ = ui.click("New")?;
+
+    assert!(ui.find("New").is_err(), "the menu should close");
+
+    Ok(())
+}
+
+#[test]
+fn menu_bar_moving_far_away_closes_the_menus() -> Result<(), Error> {
+    let (app, _) = App::new(|| nested_menus(false));
+    let mut ui = simulator(&app);
+
+    let _ = ui.click("File")?;
+    assert!(ui.find("New").is_ok(), "the menu should open");
+
+    // The menu reports where it is once it is drawn.
+    ui.draw(&iced::Theme::Dark);
+    move_to(&mut ui, iced::Point::new(900.0, 700.0));
+    assert!(ui.find("New").is_err(), "the menu should close");
 
     Ok(())
 }

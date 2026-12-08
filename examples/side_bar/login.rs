@@ -1,3 +1,4 @@
+use iced::Widget;
 use iced::{
     Alignment, Element, Length,
     alignment::{Horizontal, Vertical},
@@ -61,20 +62,20 @@ impl Tab for LoginTab {
                 .width(Length::Fit.max(600))
                 .padding(20)
                 .spacing(16)
-                .push(
+                .push(Widget::boxed(
                     TextInput::new("Username", &self.username)
                         .on_input(LoginMessage::UsernameChanged)
                         .padding(10)
                         .size(32),
-                )
-                .push(
+                ))
+                .push(Widget::boxed(
                     TextInput::new("Password", &self.password)
                         .on_input(LoginMessage::PasswordChanged)
                         .padding(10)
                         .size(32)
                         .secure(true),
-                )
-                .push(
+                ))
+                .push(Widget::boxed(
                     Row::new()
                         .spacing(10)
                         .push(
@@ -87,12 +88,12 @@ impl Tab for LoginTab {
                                 .width(Length::Fill)
                                 .on_press(LoginMessage::LoginPressed),
                         ),
-                ),
+                )),
         )
         .align_x(Horizontal::Center)
         .align_y(Vertical::Center)
-        .into();
+        .boxed();
 
-        content.map(Message::Login)
+        content.map(Message::Login).boxed()
     }
 }

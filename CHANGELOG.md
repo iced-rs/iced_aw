@@ -7,8 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `just screenshots [dir]` takes a screenshot of every example with `iced_test`'s `Simulator` and saves them to `images/showcase` (or `dir`), replacing the README images. Each example plays a few steps first, like opening its picker; see `examples/shared/screenshot.rs`. `just` is now part of the Nix dev shell.
+- `SlideBar` builder methods for the settings that used to be public fields: `color`, `background`, `border_radius`, `border_width` and `border_color`.
+- A `color_palette` example that shows every color in `style::colors`.
+- The README shows a screenshot and the run command of every example.
+
 ### Removed
-- (Breaking) Removed the `badge`, `card`, `tab_bar`, `tabs`, `labeled_frame`, `selection_list` and `typed_input` widgets along with their features, styles, helpers, examples and tests. `TypedInput` now lives on only as a private implementation detail of `NumberInput`.
+- (Breaking) Removed the `badge`, `card`, `tab_bar`, `tabs`, `labeled_frame`, `selection_list`, `typed_input` and `wrap` widgets, plus the `FlushRow` and `FlushColumn` layouts from the `sidebar` feature, along with their features, styles, helpers, examples and tests. Use iced's `row![..].wrap()` / `column![..].wrap()` instead of `Wrap`.
+- (Breaking) Removed the deprecated `iced_aw::widgets` alias (use `iced_aw::widget`), the deprecated `NumberInput::content_width` (use `width`), the unused `core::renderer::DrawEnvironment`, the `style::status` and `style::style_state` modules, and `number_input::ModifierState`.
+- (Breaking) Removed the `iced_fonts` dependency and its `iced_aw::iced_fonts` re-export: its icon macro does not build against iced master. `iced_aw_font` keeps the same functions (`cancel`, `ok`, `up_open`, `down_open`, `left_open`, `right_open`, and their `advanced_text` versions), now written out in iced_aw.
+- (Breaking) Removed `NumberInput::icon`, since iced's `TextInput` no longer has icons.
+- (Breaking) Removed `menu::ScrollSpeed` and `MenuBar::scroll_speed`: long menus scroll with iced's `scrollable` now.
+- (Breaking) Removed `date_picker::State`, `core::overlay::Position` (layout nodes are gone from iced), and the public overlay types `DatePickerOverlay`, `ContextMenuOverlay`, `TimePickerOverlayButtons` and `ColorPickerOverlayButtons`.
+- Dropped the unused `web-time` dependency.
+
+### Changed
+- (Breaking) Updated to iced `0.15.0-dev` at the current `master` (`82c1e9e`), which reworks the widget API:
+  - Widgets are placed with `impl Widget`, and iced no longer converts anything into an `Element` with `From`. Every iced_aw widget implements `Widget` itself, so put it straight into `row![]`, `column![]` and the like, or call `.boxed()` (`iced::Widget`) where you need an `Element`. Constructors take `impl Widget` instead of `impl Into<Element>`.
+  - Lengths that defaulted to `Shrink` default to `Fit` now, which is what `Shrink` meant before.
+  - Load the icon font with `.fonts([ICED_AW_FONT_BYTES])`; `.font(..)` now sets the default font.
+  - `CustomLayout`'s layout function lays each child out into its tree, places it by setting the tree's `translation`, and returns the size of the layout, instead of returning a `Node`. It gets slices instead of `Vec`s.
+- (Breaking) `DatePicker`, `NumberInput`, `MenuBar` and `Sidebar` are now iced `Component`s: they keep their own state and turn their events into your messages, and they are built from iced's own widgets. They still work like any other widget.
+  - `DatePicker`: the calendar shows in a popup over the underlay, which keeps the month you browse to and the keyboard focus until it closes; the OK and Cancel buttons are iced buttons. It is generic over the renderer, and `Message`, `Theme` and the renderer must be `'static`. Days are picked when the mouse button is released rather than pressed, cells are sized to fit the widest day, and the `date_picker` feature now enables `custom_layout`.
+  - `NumberInput`: a stock `text_input` with stock step buttons, which only lets through text that makes a number within its bounds. The buttons step the value when the mouse button is released rather than pressed and can show a hovered style, and the mouse wheel only steps the value while the cursor is over the input.
+  - `MenuBar`: the open menus are popups of stock widgets next to their items. Clicking an item in the bar opens or closes its menu; once one is open, hovering the bar switches menus and hovering an item opens its menu; the safe triangle, `safe_bounds_margin`, `draw_path` and the close on click options work as before. Menus too long for the window scroll. A menu opens below its item in the bar, or beside its item in a menu, on the left when there is no room on the right. `Item::new`, `Item::with_menu` and the menu macros take `impl Widget`, messages must be `Clone + 'static`, and the `menu` feature now enables `custom_layout`.
+  - `Sidebar` and `SidebarWithContent`: a tab is selected when the mouse button is released rather than pressed, `get_active_tab_id` returns the id instead of a reference to it, and the `sidebar` feature now enables `custom_layout`.
+  - They need a theme that supports the styling of the iced widgets they use (`button`, `text`, `text_input`, `container`, `scrollable`), which `iced::Theme` does.
+- (Breaking) `SlideBar` is built from iced's `slider` and `container`. Its settings are set with builder methods instead of public fields, the public `update`, `draw` and `State` items are gone, and values must implement `num_traits::AsPrimitive<f64>` (instead of `Into<f64>`). While hovered it now also responds to the mouse wheel and the Up/Down arrow keys, like iced's slider.
+- (Breaking) Every style module now has its own `Status` and `StyleFn`, like iced's widgets, instead of sharing `style::Status` and `style::StyleFn`. Each `Status` only has the states its widget uses:
+  - `date_picker`, `time_picker`, `color_picker`: `Active`, `Selected`, `Hovered`, `Focused`.
+  - `number_input`: `Active`, `Hovered`, `Pressed`, `Disabled`.
+  - `sidebar`: `Active` (a tab that is not selected), `Hovered`, `Selected`. This used to be `Disabled`, `Hovered` and `Active`, so custom sidebar styles need their statuses renamed.
+  - `menu_bar` and `context_menu` styles no longer take a status at all: their style functions are `Fn(&Theme) -> Style`.
+- `TimePicker`, `ColorPicker`, `ContextMenu` and `DropDown` keep working as before on the new iced; their popups now draw above everything under them.
+- `Spinner` now derives its position from the time since it started, so it no longer drifts.
+
+### Fixed
+- `InnerBounds::Padding` computed the inner height from the outer width.
+- The `menu_test` example did not compile, because newer iced requires messages to implement `Debug`.
+- `cargo run --example menu --features menu` failed, because the example also needs `quad`; it now requires both. `dropdown_pos` now declares that it needs `drop_down`.
+- The Nix dev shell's `comet` (0.14.0) could not talk to the examples built on iced master. It now builds the comet revision iced master asks for, against an iced commit with the same debugging protocol, since the one comet pins is gone from GitHub.
+- The flake now trusts every key the `iced-aw` Cachix cache signs with, so Nix stops ignoring the paths it serves with devenv's signature.
+- `DatePicker` reported the positions of its day numbers one row off, so tests that clicked a day by its number clicked a different day.
+- The OK and Cancel buttons of the `TimePicker` and `ColorPicker` never showed their hovered style, because they were rebuilt for every frame.
+- `NumberInput` no longer overflows when stepping an unsigned value near the end of its range.
 
 ## [0.14.0] - 2026-04-27
 

@@ -8,6 +8,8 @@
 #[macro_use]
 mod common;
 
+use iced::Widget as _;
+
 use iced::Color;
 use iced_aw::ColorPicker;
 use iced_widget::button;
@@ -32,7 +34,7 @@ fn color_picker_closed_renders_underlay_button() {
             Message::Cancel,
             Message::Submit,
         )
-        .into()
+        .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -54,7 +56,7 @@ fn color_picker_closed_state_renders() {
             Message::Cancel,
             Message::Submit,
         )
-        .into()
+        .boxed()
     });
 }
 
@@ -77,7 +79,7 @@ fn color_picker_underlay_button_is_clickable() {
                 Message::Cancel,
                 Message::Submit,
             )
-            .into()
+            .boxed()
         });
 
         let mut ui = simulator(&app);
@@ -108,7 +110,7 @@ fn color_picker_with_red_color_renders() {
             Message::Cancel,
             Message::Submit,
         )
-        .into()
+        .boxed()
     });
 }
 
@@ -122,7 +124,7 @@ fn color_picker_with_green_color_renders() {
             Message::Cancel,
             Message::Submit,
         )
-        .into()
+        .boxed()
     });
 }
 
@@ -136,7 +138,7 @@ fn color_picker_with_blue_color_renders() {
             Message::Cancel,
             Message::Submit,
         )
-        .into()
+        .boxed()
     });
 }
 
@@ -153,7 +155,7 @@ fn color_picker_button_text_is_findable() {
                 Message::Cancel,
                 Message::Submit,
             )
-            .into()
+            .boxed()
         });
 
         let mut ui = simulator(&app);
@@ -181,7 +183,7 @@ fn color_picker_accepts_black_color() {
             Message::Cancel,
             Message::Submit,
         )
-        .into()
+        .boxed()
     });
 }
 
@@ -195,7 +197,7 @@ fn color_picker_accepts_white_color() {
             Message::Cancel,
             Message::Submit,
         )
-        .into()
+        .boxed()
     });
 }
 
@@ -209,7 +211,7 @@ fn color_picker_accepts_rgba_with_alpha() {
             Message::Cancel,
             Message::Submit,
         )
-        .into()
+        .boxed()
     });
 }
 
@@ -223,7 +225,7 @@ fn color_picker_accepts_transparent_color() {
             Message::Cancel,
             Message::Submit,
         )
-        .into()
+        .boxed()
     });
 }
 
@@ -273,7 +275,7 @@ fn color_picker_overlay_renders_when_open() {
             Message::Cancel,
             Message::Submit,
         )
-        .into()
+        .boxed()
     });
 }
 
@@ -287,7 +289,7 @@ fn color_picker_overlay_with_red_initial_color() {
             Message::Cancel,
             Message::Submit,
         )
-        .into()
+        .boxed()
     });
 }
 
@@ -301,7 +303,7 @@ fn color_picker_overlay_with_blue_initial_color() {
             Message::Cancel,
             Message::Submit,
         )
-        .into()
+        .boxed()
     });
 }
 
@@ -315,7 +317,7 @@ fn color_picker_overlay_with_transparent_color() {
             Message::Cancel,
             Message::Submit,
         )
-        .into()
+        .boxed()
     });
 }
 
@@ -336,7 +338,7 @@ fn color_picker_overlay_cancel_button_click() {
                 Message::Cancel,
                 Message::Submit,
             )
-            .into()
+            .boxed()
         });
 
         let mut ui = simulator(&app);
@@ -370,7 +372,7 @@ fn color_picker_overlay_submit_button_click() {
                 Message::Cancel,
                 Message::Submit,
             )
-            .into()
+            .boxed()
         });
 
         let mut ui = simulator(&app);
@@ -410,7 +412,7 @@ fn color_picker_overlay_mouse_wheel_scroll_event() {
                 Message::Cancel,
                 Message::Submit,
             )
-            .into()
+            .boxed()
         });
 
         let mut ui = simulator(&app);
@@ -441,7 +443,7 @@ fn color_picker_overlay_mouse_button_press_and_release() {
                 Message::Cancel,
                 Message::Submit,
             )
-            .into()
+            .boxed()
         });
 
         let mut ui = simulator(&app);
@@ -481,7 +483,7 @@ fn color_picker_overlay_multiple_wheel_scrolls() {
                 Message::Cancel,
                 Message::Submit,
             )
-            .into()
+            .boxed()
         });
 
         // Scroll up

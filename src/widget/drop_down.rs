@@ -5,7 +5,7 @@
 use iced_core::{
     Element, Event, Layout, Length, Point, Rectangle, Shell, Size, Vector, Widget,
     keyboard::{self, key::Named},
-    layout::{Limits, Node},
+    layout::Limits,
     mouse::{self, Cursor},
     overlay, renderer, touch,
     widget::{self, Operation, Tree},
@@ -35,18 +35,18 @@ where
     Renderer: renderer::Renderer,
 {
     /// Create a new [`DropDown`]
-    pub fn new<U, B>(underlay: U, overlay: B, expanded: bool) -> Self
-    where
-        U: Into<Element<'a, Message, Theme, Renderer>>,
-        B: Into<Element<'a, Message, Theme, Renderer>>,
-    {
+    pub fn new(
+        underlay: impl Widget<Message, Theme, Renderer> + 'a,
+        overlay: impl Widget<Message, Theme, Renderer> + 'a,
+        expanded: bool,
+    ) -> Self {
         DropDown {
-            underlay: underlay.into(),
-            overlay: overlay.into(),
+            underlay: underlay._boxed(),
+            overlay: overlay._boxed(),
             expanded,
             on_dismiss: None,
             width: None,
-            height: Length::Shrink,
+            height: Length::Fit,
             alignment: Alignment::Bottom,
             offset: Offset::from(5.0),
         }
@@ -88,6 +88,13 @@ where
     }
 }
 
+impl<Message, Theme, Renderer> widget::Meta for DropDown<'_, Message, Theme, Renderer>
+where
+    Message: Clone,
+    Renderer: renderer::Renderer,
+{
+}
+
 impl<'a, Message, Theme, Renderer> Widget<Message, Theme, Renderer>
     for DropDown<'a, Message, Theme, Renderer>
 where
@@ -95,13 +102,14 @@ where
     Renderer: 'a + renderer::Renderer,
 {
     fn size(&self) -> Size<Length> {
-        self.underlay.as_widget().size()
+        self.underlay.size()
     }
 
-    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) -> Node {
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) {
         self.underlay
-            .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, limits)
+            .layout(&mut tree.children[0], renderer, limits);
+        tree.children[0].translation = Vector::ZERO;
+        tree.size = tree.children[0].size;
     }
 
     fn draw(
@@ -110,171 +118,246 @@ where
         renderer: &mut Renderer,
         theme: &Theme,
         style: &renderer::Style,
-        layout: Layout<'_>,
+        layout: Layout,
         cursor: Cursor,
         viewport: &Rectangle,
     ) {
-        self.underlay.as_widget().draw(
-            &state.children[0],
-            renderer,
-            theme,
-            style,
-            layout,
-            cursor,
-            viewport,
-        );
+        if let Some((layout, tree)) = layout.iter(&state.children).next() {
+            self.underlay
+                .draw(tree, renderer, theme, style, layout, cursor, viewport);
+        }
     }
 
     fn diff(&mut self, tree: &mut Tree) {
-        tree.diff_children(&mut [&mut self.underlay, &mut self.overlay]);
+        if tree.children.len() != 2 {
+            tree.children = vec![Tree::new(&self.underlay), Tree::new(&self.overlay)];
+        }
+
+        tree.children[0].diff(&mut self.underlay);
+        tree.children[1].diff(&mut self.overlay);
     }
 
-    fn operate<'b>(
-        &'b mut self,
-        state: &'b mut Tree,
-        layout: Layout<'_>,
+    fn operate(
+        &mut self,
+        state: &mut Tree,
+        layout: Layout,
+        viewport: &Rectangle,
         renderer: &Renderer,
-        operation: &mut dyn Operation<()>,
+        operation: &mut dyn Operation,
     ) {
-        self.underlay
-            .as_widget_mut()
-            .operate(&mut state.children[0], layout, renderer, operation);
+        if let Some((layout, tree)) = layout.iter_mut(&mut state.children).next() {
+            self.underlay
+                .operate(tree, layout, viewport, renderer, operation);
+        }
     }
 
     fn update(
         &mut self,
         state: &mut Tree,
         event: &Event,
-        layout: Layout<'_>,
+        layout: Layout,
         cursor: Cursor,
         renderer: &Renderer,
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        self.underlay.as_widget_mut().update(
-            &mut state.children[0],
-            event,
-            layout,
-            cursor,
-            renderer,
-            shell,
-            viewport,
-        );
+        if let Some((layout, tree)) = layout.iter_mut(&mut state.children).next() {
+            self.underlay
+                .update(tree, event, layout, cursor, renderer, shell, viewport);
+        }
     }
 
     fn mouse_interaction(
         &self,
         state: &Tree,
-        layout: Layout<'_>,
+        layout: Layout,
         cursor: Cursor,
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        self.underlay.as_widget().mouse_interaction(
-            &state.children[0],
-            layout,
-            cursor,
-            viewport,
-            renderer,
-        )
+        layout
+            .iter(&state.children)
+            .next()
+            .map(|(layout, tree)| {
+                self.underlay
+                    .mouse_interaction(tree, layout, cursor, viewport, renderer)
+            })
+            .unwrap_or_default()
     }
 
     fn overlay<'b>(
         &'b mut self,
         state: &'b mut Tree,
-        layout: Layout<'b>,
+        layout: Layout,
         renderer: &Renderer,
         viewport: &Rectangle,
         translation: Vector,
-    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        if !self.expanded {
-            return self.underlay.as_widget_mut().overlay(
-                &mut state.children[0],
-                layout,
+        window: Size,
+    ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
+        let [underlay_tree, overlay_tree] = state.children.as_mut_slice() else {
+            return Vec::new();
+        };
+
+        let underlay_layout = layout.iter(std::slice::from_ref(underlay_tree)).next();
+        let mut overlays = match underlay_layout {
+            Some((underlay_layout, _)) => self.underlay.overlay(
+                underlay_tree,
+                underlay_layout,
                 renderer,
                 viewport,
                 translation,
-            );
+                window,
+            ),
+            None => Vec::new(),
+        };
+
+        if !self.expanded {
+            return overlays;
         }
 
-        Some(overlay::Element::new(Box::new(DropDownOverlay::new(
-            &mut state.children[1],
+        let underlay_bounds = layout.bounds() + translation;
+        let size = layout_drop_down(
             &mut self.overlay,
-            self.on_dismiss.as_ref(),
-            self.width.as_ref(),
-            &self.height,
-            &self.alignment,
-            &self.offset,
-            layout.bounds(),
-            layout.position() + translation,
-            *viewport,
-        ))))
-    }
-}
-
-impl<'a, Message, Theme: 'a, Renderer> From<DropDown<'a, Message, Theme, Renderer>>
-    for Element<'a, Message, Theme, Renderer>
-where
-    Message: 'a + Clone,
-    Renderer: 'a + renderer::Renderer,
-{
-    fn from(drop_down: DropDown<'a, Message, Theme, Renderer>) -> Self {
-        Element::new(drop_down)
-    }
-}
-
-struct DropDownOverlay<
-    'a,
-    'b,
-    Message,
-    Theme = iced_widget::Theme,
-    Renderer = iced_widget::Renderer,
-> where
-    Message: Clone,
-{
-    state: &'b mut Tree,
-    element: &'b mut Element<'a, Message, Theme, Renderer>,
-    on_dismiss: Option<&'b Message>,
-    width: Option<&'b Length>,
-    height: &'b Length,
-    alignment: &'b Alignment,
-    offset: &'b Offset,
-    underlay_bounds: Rectangle,
-    position: Point,
-    viewport: Rectangle,
-}
-
-impl<'a, 'b, Message, Theme, Renderer> DropDownOverlay<'a, 'b, Message, Theme, Renderer>
-where
-    Message: Clone,
-    Renderer: renderer::Renderer,
-{
-    #[allow(clippy::too_many_arguments)]
-    fn new(
-        state: &'b mut Tree,
-        element: &'b mut Element<'a, Message, Theme, Renderer>,
-        on_dismiss: Option<&'b Message>,
-        width: Option<&'b Length>,
-        height: &'b Length,
-        alignment: &'b Alignment,
-        offset: &'b Offset,
-        underlay_bounds: Rectangle,
-        position: Point,
-        viewport: Rectangle,
-    ) -> Self {
-        DropDownOverlay {
-            state,
-            element,
-            on_dismiss,
-            width,
-            height,
-            alignment,
-            offset,
+            overlay_tree,
+            renderer,
+            window,
+            self.width,
+            self.height,
+            self.alignment,
+            self.offset,
             underlay_bounds,
-            position,
-            viewport,
-        }
+        );
+        let position = place(size, self.alignment, self.offset, underlay_bounds, window);
+
+        overlays.push(overlay::Element::new(Box::new(DropDownOverlay {
+            state: overlay_tree,
+            element: &mut self.overlay,
+            on_dismiss: self.on_dismiss.as_ref(),
+            underlay_bounds,
+            layout: Layout::new(size).move_to(position),
+            viewport: Rectangle::with_size(window),
+        })));
+
+        overlays
     }
+}
+
+/// Lays out the content of a [`DropDown`], with as much room as the
+/// alignment leaves it, and returns its size.
+#[allow(clippy::too_many_arguments)]
+fn layout_drop_down<Message, Theme, Renderer>(
+    element: &mut Element<'_, Message, Theme, Renderer>,
+    tree: &mut Tree,
+    renderer: &Renderer,
+    window: Size,
+    width: Option<Length>,
+    height: Length,
+    alignment: Alignment,
+    offset: Offset,
+    underlay: Rectangle,
+) -> Size {
+    let limits =
+        Limits::new(Size::ZERO, window).width(width.unwrap_or(Length::Fixed(underlay.width)));
+
+    let max = limits.max;
+
+    let height_above = (underlay.y - offset.y).max(0.0);
+    let height_below = (max.height - underlay.y - underlay.height - offset.y).max(0.0);
+
+    let ref_center_y = underlay.y + underlay.height / 2.0;
+    let max_height_symmetric = (ref_center_y.min(max.height - ref_center_y) * 2.0).max(0.0);
+
+    let limits = match alignment {
+        Alignment::Top => limits.height(height.max(height_above)),
+        Alignment::TopStart | Alignment::TopEnd => {
+            limits.height(height.max((height_above + underlay.height).max(0.0)))
+        }
+        Alignment::Bottom => limits.height(height.max(height_below)),
+        Alignment::BottomEnd | Alignment::BottomStart => {
+            limits.height(height.max((height_below + underlay.height).max(0.0)))
+        }
+        Alignment::Start | Alignment::End => limits.height(height.max(max_height_symmetric)),
+    };
+
+    element.layout(tree, renderer, &limits);
+    tree.size
+}
+
+/// Where the content of a [`DropDown`] of the given size goes.
+fn place(
+    size: Size,
+    alignment: Alignment,
+    offset: Offset,
+    underlay: Rectangle,
+    window: Size,
+) -> Point {
+    let mut position = match alignment {
+        Alignment::TopStart => Point::new(
+            underlay.x - size.width - offset.x,
+            underlay.y - size.height + underlay.height - offset.y,
+        ),
+        Alignment::Top => Point::new(
+            underlay.x + underlay.width / 2.0 - size.width / 2.0,
+            underlay.y - size.height - offset.y,
+        ),
+        Alignment::TopEnd => Point::new(
+            underlay.x + underlay.width + offset.x,
+            underlay.y - size.height + underlay.height - offset.y,
+        ),
+        Alignment::End => Point::new(
+            underlay.x + underlay.width + offset.x,
+            underlay.y + underlay.height / 2.0 - size.height / 2.0,
+        ),
+        Alignment::BottomEnd => Point::new(
+            underlay.x + underlay.width + offset.x,
+            underlay.y + offset.y,
+        ),
+        Alignment::Bottom => Point::new(
+            underlay.x + underlay.width / 2.0 - size.width / 2.0,
+            underlay.y + underlay.height + offset.y,
+        ),
+        Alignment::BottomStart => {
+            Point::new(underlay.x - size.width - offset.x, underlay.y + offset.y)
+        }
+        Alignment::Start => Point::new(
+            underlay.x - size.width - offset.x,
+            underlay.y + underlay.height / 2.0 - size.height / 2.0,
+        ),
+    };
+
+    if position.x + size.width > window.width {
+        position.x -= size.width;
+    }
+
+    if position.x < 0.0 {
+        position.x = 0.0;
+    }
+
+    if position.y + size.height > window.height {
+        position.y -= size.height;
+    }
+
+    if position.y < 0.0 {
+        position.y = 0.0;
+    }
+
+    position
+}
+
+/// The content of a [`DropDown`], shown as an overlay.
+struct DropDownOverlay<'a, 'b, Message, Theme, Renderer> {
+    /// The tree of the content.
+    state: &'b mut Tree,
+    /// The content.
+    element: &'b mut Element<'a, Message, Theme, Renderer>,
+    /// The message produced when the content is dismissed.
+    on_dismiss: Option<&'b Message>,
+    /// Where the underlay is.
+    underlay_bounds: Rectangle,
+    /// Where the content is.
+    layout: Layout,
+    /// The visible area.
+    viewport: Rectangle,
 }
 
 impl<Message, Theme, Renderer> overlay::Overlay<Message, Theme, Renderer>
@@ -283,131 +366,34 @@ where
     Message: Clone,
     Renderer: renderer::Renderer,
 {
-    fn layout(&mut self, renderer: &Renderer, bounds: Size) -> Node {
-        let limits = Limits::new(Size::ZERO, bounds).width(
-            *self
-                .width
-                .unwrap_or(&Length::Fixed(self.underlay_bounds.width)),
-        );
-
-        let previous_position = self.position;
-        let max = limits.max();
-
-        let height_above = (previous_position.y - self.offset.y).max(0.0);
-        let height_below =
-            (max.height - previous_position.y - self.underlay_bounds.height - self.offset.y)
-                .max(0.0);
-
-        let ref_center_y = previous_position.y + self.underlay_bounds.height / 2.0;
-        let max_height_symmetric = (ref_center_y.min(max.height - ref_center_y) * 2.0).max(0.0);
-
-        let limits = match self.alignment {
-            Alignment::Top => limits.height(self.height.max(height_above)),
-            Alignment::TopStart | Alignment::TopEnd => limits.height(
-                self.height
-                    .max((height_above + self.underlay_bounds.height).max(0.0)),
-            ),
-            Alignment::Bottom => limits.height(self.height.max(height_below)),
-            Alignment::BottomEnd | Alignment::BottomStart => limits.height(
-                self.height
-                    .max((height_below + self.underlay_bounds.height).max(0.0)),
-            ),
-            Alignment::Start | Alignment::End => {
-                limits.height(self.height.max(max_height_symmetric))
-            }
-        };
-
-        let node = self
-            .element
-            .as_widget_mut()
-            .layout(self.state, renderer, &limits);
-
-        let mut new_position = match self.alignment {
-            Alignment::TopStart => Point::new(
-                previous_position.x - node.bounds().width - self.offset.x,
-                previous_position.y - node.bounds().height + self.underlay_bounds.height
-                    - self.offset.y,
-            ),
-            Alignment::Top => Point::new(
-                previous_position.x + self.underlay_bounds.width / 2.0 - node.bounds().width / 2.0,
-                previous_position.y - node.bounds().height - self.offset.y,
-            ),
-            Alignment::TopEnd => Point::new(
-                previous_position.x + self.underlay_bounds.width + self.offset.x,
-                previous_position.y - node.bounds().height + self.underlay_bounds.height
-                    - self.offset.y,
-            ),
-            Alignment::End => Point::new(
-                previous_position.x + self.underlay_bounds.width + self.offset.x,
-                previous_position.y + self.underlay_bounds.height / 2.0
-                    - node.bounds().height / 2.0,
-            ),
-            Alignment::BottomEnd => Point::new(
-                previous_position.x + self.underlay_bounds.width + self.offset.x,
-                previous_position.y + self.offset.y,
-            ),
-            Alignment::Bottom => Point::new(
-                previous_position.x + self.underlay_bounds.width / 2.0 - node.bounds().width / 2.0,
-                previous_position.y + self.underlay_bounds.height + self.offset.y,
-            ),
-            Alignment::BottomStart => Point::new(
-                previous_position.x - node.bounds().width - self.offset.x,
-                previous_position.y + self.offset.y,
-            ),
-            Alignment::Start => Point::new(
-                previous_position.x - node.bounds().width - self.offset.x,
-                previous_position.y + self.underlay_bounds.height / 2.0
-                    - node.bounds().height / 2.0,
-            ),
-        };
-
-        if new_position.x + node.bounds().width > self.viewport.width {
-            new_position.x -= node.bounds().width;
-        }
-
-        if new_position.x < 0.0 {
-            new_position.x = 0.0;
-        }
-
-        if new_position.y + node.bounds().height > self.viewport.height {
-            new_position.y -= node.bounds().height;
-        }
-        if new_position.y < 0.0 {
-            new_position.y = 0.0;
-        }
-
-        node.move_to(new_position)
-    }
-
     fn draw(
         &self,
         renderer: &mut Renderer,
         theme: &Theme,
         style: &renderer::Style,
-        layout: Layout<'_>,
         cursor: Cursor,
     ) {
-        let bounds = layout.bounds();
-        self.element
-            .as_widget()
-            .draw(self.state, renderer, theme, style, layout, cursor, &bounds);
+        let bounds = self.layout.bounds();
+        renderer.with_layer(self.viewport, |renderer| {
+            self.element.draw(
+                self.state,
+                renderer,
+                theme,
+                style,
+                self.layout,
+                cursor,
+                &bounds,
+            );
+        });
     }
 
     fn update(
         &mut self,
         event: &Event,
-        layout: Layout<'_>,
         cursor: Cursor,
         renderer: &Renderer,
-        shell: &mut Shell<Message>,
+        shell: &mut Shell<'_, Message>,
     ) {
-        self.underlay_bounds = Rectangle {
-            x: self.position.x,
-            y: self.position.y,
-            width: self.underlay_bounds.width,
-            height: self.underlay_bounds.height,
-        };
-
         if let Some(on_dismiss) = self.on_dismiss {
             match &event {
                 Event::Keyboard(keyboard::Event::KeyPressed { key, .. })
@@ -420,7 +406,7 @@ where
                     mouse::Button::Left | mouse::Button::Right,
                 ))
                 | Event::Touch(touch::Event::FingerPressed { .. })
-                    if !cursor.is_over(layout.bounds())
+                    if !cursor.is_over(self.layout.bounds())
                         && !cursor.is_over(self.underlay_bounds) =>
                 {
                     shell.publish(on_dismiss.clone());
@@ -430,48 +416,51 @@ where
             }
         }
 
-        self.element.as_widget_mut().update(
+        self.element.update(
             self.state,
             event,
-            layout,
+            self.layout,
             cursor,
             renderer,
             shell,
-            &layout.bounds(),
+            &self.layout.bounds(),
         );
     }
 
-    fn mouse_interaction(
-        &self,
-        layout: Layout<'_>,
-        cursor: Cursor,
-        renderer: &Renderer,
-    ) -> mouse::Interaction {
-        let interaction = self.element.as_widget().mouse_interaction(
+    fn mouse_interaction(&self, cursor: Cursor, renderer: &Renderer) -> mouse::Interaction {
+        let interaction = self.element.mouse_interaction(
             self.state,
-            layout,
+            self.layout,
             cursor,
             &self.viewport,
             renderer,
         );
 
-        if interaction == mouse::Interaction::None && cursor.is_over(layout.bounds()) {
+        if interaction == mouse::Interaction::None && cursor.is_over(self.layout.bounds()) {
             mouse::Interaction::Idle
         } else {
             interaction
         }
     }
 
-    fn operate(
-        &mut self,
-        layout: Layout<'_>,
-        renderer: &Renderer,
-        operation: &mut dyn widget::Operation,
-    ) {
+    fn operate(&mut self, renderer: &Renderer, operation: &mut dyn Operation) {
         // Operate on the overlay element to expose its children for testing
         self.element
-            .as_widget_mut()
-            .operate(self.state, layout, renderer, operation);
+            .operate(self.state, self.layout, &self.viewport, renderer, operation);
+    }
+
+    fn overlay<'c>(
+        &'c mut self,
+        renderer: &Renderer,
+    ) -> Vec<overlay::Element<'c, Message, Theme, Renderer>> {
+        self.element.overlay(
+            self.state,
+            self.layout,
+            renderer,
+            &self.viewport,
+            Vector::ZERO,
+            self.viewport.size(),
+        )
     }
 }
 
@@ -506,11 +495,7 @@ mod tests {
             "Should have no dismiss message"
         );
         assert!(dropdown.width.is_none(), "Should have no custom width");
-        assert_eq!(
-            dropdown.height,
-            Length::Shrink,
-            "Default height should be Shrink"
-        );
+        assert_eq!(dropdown.height, Length::Fit, "Default height should be Fit");
         assert_eq!(
             dropdown.alignment,
             Alignment::Bottom,
@@ -692,7 +677,7 @@ mod tests {
 
         assert_eq!(dropdown.width, Some(Length::Fill));
         assert_eq!(dropdown.alignment, Alignment::BottomEnd);
-        assert_eq!(dropdown.height, Length::Shrink); // Default
+        assert_eq!(dropdown.height, Length::Fit); // Default
         assert!(dropdown.on_dismiss.is_none()); // Not set
     }
 
@@ -708,9 +693,7 @@ mod tests {
         let mut dropdown = TestDropDown::new(underlay, overlay, false);
 
         let children = {
-            let mut tree = Tree::new(
-                &dropdown as &dyn Widget<TestMessage, iced_widget::Theme, iced_widget::Renderer>,
-            );
+            let mut tree = Tree::new(&dropdown);
 
             dropdown.diff(&mut tree);
 
@@ -733,9 +716,9 @@ mod tests {
 
         let size =
             Widget::<TestMessage, iced_widget::Theme, iced_widget::Renderer>::size(&dropdown);
-        // Text widget has Shrink for both dimensions by default
-        assert_eq!(size.width, Length::Shrink);
-        assert_eq!(size.height, Length::Shrink);
+        // Text widget fits its content in both dimensions by default
+        assert_eq!(size.width, Length::Fit);
+        assert_eq!(size.height, Length::Fit);
     }
 
     // ============================================================================
@@ -892,7 +875,7 @@ mod tests {
 
         let dropdown = TestDropDown::new(underlay, overlay, false);
         let _element: Element<'_, TestMessage, iced_widget::Theme, iced_widget::Renderer> =
-            dropdown.into();
+            dropdown._boxed();
         // Just verify it compiles and converts
     }
 

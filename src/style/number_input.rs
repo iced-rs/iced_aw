@@ -2,7 +2,6 @@
 //!
 //! *This API requires the following crate features to be activated: `number_input`*
 
-use super::{Status, StyleFn};
 use iced_core::{Background, Color, Theme};
 use iced_widget::{container, text, text_input};
 
@@ -24,6 +23,22 @@ impl Default for Style {
     }
 }
 
+/// The possible statuses of a [`NumberInput`](crate::widget::number_input::NumberInput).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Status {
+    /// The default state.
+    Active,
+    /// The mouse is over it.
+    Hovered,
+    /// It is being pressed.
+    Pressed,
+    /// It cannot be interacted with.
+    Disabled,
+}
+
+/// A styling function for a [`NumberInput`](crate::widget::number_input::NumberInput).
+pub type StyleFn<'a, Theme> = Box<dyn Fn(&Theme, Status) -> Style + 'a>;
+
 /// The Catalog of a [`NumberInput`](crate::widget::number_input::NumberInput).
 pub trait Catalog {
     ///Style for the trait to use.
@@ -37,7 +52,7 @@ pub trait Catalog {
 }
 
 impl Catalog for Theme {
-    type Class<'a> = StyleFn<'a, Self, Style>;
+    type Class<'a> = StyleFn<'a, Self>;
 
     fn default<'a>() -> Self::Class<'a> {
         Box::new(primary)
@@ -130,17 +145,9 @@ mod tests {
     }
 
     #[test]
-    fn primary_theme_focused() {
+    fn primary_theme_pressed() {
         let theme = Theme::TokyoNight;
-        let style = primary(&theme, Status::Focused);
-
-        assert!(style.button_background.is_some());
-    }
-
-    #[test]
-    fn primary_theme_selected() {
-        let theme = Theme::TokyoNight;
-        let style = primary(&theme, Status::Selected);
+        let style = primary(&theme, Status::Pressed);
 
         assert!(style.button_background.is_some());
     }
@@ -196,7 +203,7 @@ mod tests {
         let theme = Theme::TokyoNight;
         let active_style = primary(&theme, Status::Active);
         let hovered_style = primary(&theme, Status::Hovered);
-        let focused_style = primary(&theme, Status::Focused);
+        let pressed_style = primary(&theme, Status::Pressed);
 
         // All non-disabled statuses should have the same style
         assert_eq!(
@@ -205,10 +212,10 @@ mod tests {
         );
         assert_eq!(
             format!("{:?}", active_style.button_background),
-            format!("{:?}", focused_style.button_background)
+            format!("{:?}", pressed_style.button_background)
         );
         assert_eq!(active_style.icon_color, hovered_style.icon_color);
-        assert_eq!(active_style.icon_color, focused_style.icon_color);
+        assert_eq!(active_style.icon_color, pressed_style.icon_color);
     }
 
     #[test]

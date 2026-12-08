@@ -1,10 +1,6 @@
 //! The appearance of the widget
 
 pub mod colors;
-pub mod status;
-pub mod style_state;
-
-pub use status::{Status, StyleFn};
 
 #[cfg(feature = "color_picker")]
 pub mod color_picker;

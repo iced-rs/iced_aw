@@ -1,172 +1,295 @@
-//! [`MenuBar`]
-
-#![allow(clippy::unwrap_used)]
-#![allow(clippy::doc_markdown)]
-#![allow(clippy::wildcard_imports)]
-#![allow(clippy::enum_glob_use)]
-
-use iced_core::{
-    Element, Event, Layout, Length, Padding, Pixels, Rectangle, Shell, Size, Widget, alignment,
-    event,
-    layout::{Limits, Node},
-    mouse, overlay, renderer,
-    widget::{Operation, Tree, tree},
-    window,
+//! The [`MenuBar`], an iced [`Component`].
+use super::DrawPath;
+use super::areas::{ItemArea, PanelArea, PathStyle, triangle_contains};
+use super::menu_tree::{Item, Menu};
+use crate::style::menu_bar::{Catalog, Style, StyleFn};
+use crate::widget::{
+    CustomLayout,
+    anchored::{Anchored, Placement},
+    component::{Instance, Slot, forward_widget},
 };
+use iced_core::{
+    Alignment, Element, Event, Length, Padding, Pixels, Point, Rectangle, Size, Vector, Widget,
+    mouse, renderer, touch,
+};
+use iced_widget::{Action, Component, Row, container, opaque, scrollable};
+use std::rc::Rc;
 
-use super::{common::*, flex, menu_bar_overlay::MenuBarOverlay, menu_tree::*};
-use crate::style::menu_bar::*;
-pub use crate::style::status::{Status, StyleFn};
+/// The default margin around the menus within which the cursor keeps them open.
+const DEFAULT_SAFE_BOUNDS_MARGIN: f32 = 50.0;
 
-#[cfg(feature = "debug_log")]
-use log::debug;
-
-#[derive(Debug, Clone, Copy)]
-pub(super) enum MenuBarTask {
-    OpenOnClick,
-    CloseOnClick,
-}
-
-#[derive(Default, Debug)]
-pub(super) struct GlobalState {
-    pub(super) open: bool,
-    pub(super) pressed: bool,
-    task: Option<MenuBarTask>,
-}
-impl GlobalState {
-    pub(super) fn schedule(&mut self, task: MenuBarTask) {
-        self.task = Some(task);
-    }
-
-    pub(super) fn task(&self) -> Option<MenuBarTask> {
-        self.task
-    }
-
-    pub(super) fn clear_task(&mut self) {
-        self.task = None;
-    }
-}
-
-#[derive(Default, Debug)]
-pub(super) struct MenuBarState {
-    pub(super) global_state: GlobalState,
-    pub(super) menu_state: MenuState,
-}
-impl MenuBarState {
-    pub(super) fn open<'a, 'b, Message, Theme: Catalog, Renderer: renderer::Renderer>(
-        &mut self,
-        roots: &mut [Item<'a, Message, Theme, Renderer>],
-        item_trees: &mut [Tree],
-        item_layouts: impl Iterator<Item = Layout<'b>>,
-        cursor: mouse::Cursor,
-        shell: &mut Shell<'_, Message>,
-    ) {
-        if !self.global_state.open {
-            self.global_state.open = true;
-            self.menu_state.active = None;
-        }
-
-        try_open_menu(
-            roots,
-            &mut self.menu_state,
-            item_trees,
-            item_layouts,
-            cursor,
-            shell,
-        );
-
-        self.global_state.task = None;
-    }
-
-    pub(super) fn close<Message>(
-        &mut self,
-        item_trees: &mut [Tree],
-        shell: &mut Shell<'_, Message>,
-    ) {
-        if self.global_state.pressed {
-            return;
-        }
-
-        for item_tree in item_trees.iter_mut() {
-            if item_tree.children.len() == 2 {
-                let _ = item_tree.children.pop();
-                shell.invalidate_layout();
-            }
-        }
-        self.global_state.pressed = false;
-        self.global_state.task = None;
-        self.global_state.open = false;
-        self.menu_state.active = None;
-        shell.request_redraw();
-    }
-}
-
-/// menu bar
+/// A bar of [`Item`]s, each of which can open a [`Menu`].
+///
+/// See the [module documentation](super) for how to build one.
 #[must_use]
+#[allow(missing_debug_implementations)]
 pub struct MenuBar<'a, Message, Theme, Renderer>
 where
     Theme: Catalog,
-    Renderer: renderer::Renderer,
 {
-    pub(super) roots: Vec<Item<'a, Message, Theme, Renderer>>,
-    spacing: Pixels,
-    padding: Padding,
-    width: Length,
-    height: Length,
-    close_on_item_click: Option<bool>,
-    close_on_background_click: Option<bool>,
-    pub(super) global_parameters: GlobalParameters<'a, Theme>,
+    /// The [`Component`] that makes up the [`MenuBar`].
+    instance: Instance<'a, Bar<'a, Message, Theme, Renderer>, Message, Theme, Renderer>,
 }
+
+/// The [`Component`] behind a [`MenuBar`].
+struct Bar<'a, Message, Theme, Renderer>
+where
+    Theme: Catalog,
+{
+    /// The items in the bar.
+    roots: Vec<Node<'a, Message, Theme, Renderer>>,
+    /// The space between the items in the bar.
+    spacing: Pixels,
+    /// The padding around the items in the bar.
+    padding: Padding,
+    /// The width of the bar.
+    width: Length,
+    /// The height of the bar.
+    height: Length,
+    /// Whether clicking an item closes the menus, unless its menu says.
+    close_on_item_click: Option<bool>,
+    /// Whether clicking outside of the menus closes them, unless the menu says.
+    close_on_background_click: Option<bool>,
+    /// Whether clicking an item closes the menus, when nothing else says.
+    close_on_item_click_global: bool,
+    /// Whether clicking outside of the menus closes them, when nothing else says.
+    close_on_background_click_global: bool,
+    /// The margin around the menus within which the cursor keeps them open.
+    safe_bounds_margin: f32,
+    /// How the path to the open menus is highlighted.
+    draw_path: DrawPath,
+    /// The style, shared with the style functions.
+    class: Rc<<Theme as Catalog>::Class<'a>>,
+}
+
+/// An [`Item`], with its widget kept in a [`Slot`].
+struct Node<'a, Message, Theme, Renderer>
+where
+    Theme: Catalog,
+{
+    /// The widget of the item.
+    slot: Slot<'a, Message, Theme, Renderer>,
+    /// The menu the item opens.
+    menu: Option<Panel<'a, Message, Theme, Renderer>>,
+    /// Whether clicking the item closes the menus.
+    close_on_click: Option<bool>,
+}
+
+/// A [`Menu`], with the widgets of its items kept in [`Slot`]s.
+struct Panel<'a, Message, Theme, Renderer>
+where
+    Theme: Catalog,
+{
+    /// The items of the menu.
+    items: Vec<Node<'a, Message, Theme, Renderer>>,
+    /// The space between the items.
+    spacing: Pixels,
+    /// The width of the menu.
+    width: Length,
+    /// The space between the menu and its item.
+    offset: f32,
+    /// The padding around the items.
+    padding: Padding,
+    /// Whether clicking one of the items closes the menus.
+    close_on_item_click: Option<bool>,
+    /// Whether clicking outside of the menus closes them.
+    close_on_background_click: Option<bool>,
+}
+
+impl<'a, Message, Theme, Renderer> From<Item<'a, Message, Theme, Renderer>>
+    for Node<'a, Message, Theme, Renderer>
+where
+    Theme: Catalog,
+{
+    fn from(item: Item<'a, Message, Theme, Renderer>) -> Self {
+        Self {
+            slot: Slot::from_element(item.item),
+            menu: item.menu.map(|menu| Panel::from(*menu)),
+            close_on_click: item.close_on_click,
+        }
+    }
+}
+
+impl<'a, Message, Theme, Renderer> From<Menu<'a, Message, Theme, Renderer>>
+    for Panel<'a, Message, Theme, Renderer>
+where
+    Theme: Catalog,
+{
+    fn from(menu: Menu<'a, Message, Theme, Renderer>) -> Self {
+        Self {
+            items: menu.items.into_iter().map(Node::from).collect(),
+            spacing: menu.spacing,
+            width: menu.width,
+            offset: menu.offset,
+            padding: menu.padding,
+            close_on_item_click: menu.close_on_item_click,
+            close_on_background_click: menu.close_on_background_click,
+        }
+    }
+}
+
+/// What happens inside a [`MenuBar`].
+pub(super) enum Interaction<Message> {
+    /// An item produced a message.
+    Item(Message),
+    /// The cursor entered an item, at this position.
+    Enter(Rc<[usize]>, Option<Point>),
+    /// The cursor left an item, at this position.
+    Exit(Rc<[usize]>, Option<Point>),
+    /// The left mouse button was pressed over an item.
+    Press(Rc<[usize]>),
+    /// The left mouse button was released over an item.
+    Release(Rc<[usize]>),
+    /// The menu at this depth was laid out at these bounds.
+    Panel(usize, Rectangle),
+    /// A mouse button was pressed inside a menu, or released.
+    Pressed(bool),
+    /// A mouse button was pressed outside of the menu at this depth and its item.
+    Outside(usize),
+    /// The menus deeper than this are closed.
+    Truncate(usize),
+    /// The cursor left the safe triangle, so the item it went to is opened.
+    Settle,
+}
+
+impl<Message: Clone> Clone for Interaction<Message> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Item(message) => Self::Item(message.clone()),
+            Self::Enter(path, at) => Self::Enter(Rc::clone(path), *at),
+            Self::Exit(path, at) => Self::Exit(Rc::clone(path), *at),
+            Self::Press(path) => Self::Press(Rc::clone(path)),
+            Self::Release(path) => Self::Release(Rc::clone(path)),
+            Self::Panel(depth, bounds) => Self::Panel(*depth, *bounds),
+            Self::Pressed(pressed) => Self::Pressed(*pressed),
+            Self::Outside(depth) => Self::Outside(*depth),
+            Self::Truncate(length) => Self::Truncate(*length),
+            Self::Settle => Self::Settle,
+        }
+    }
+}
+
+/// The state of a [`MenuBar`].
+#[derive(Debug, Default)]
+struct State {
+    /// The path to the open menus: the index of the item in the bar, then the
+    /// index of the item in each open menu.
+    ///
+    /// The menu of `path[..=depth]` is the open menu at that depth.
+    path: Vec<usize>,
+    /// The bounds of the open menus, by depth, once they are laid out.
+    panels: Vec<Option<Rectangle>>,
+    /// Whether a mouse button is held down after being pressed in a menu.
+    is_pressed: bool,
+    /// Where the cursor left the item whose menu is open last.
+    exit: Option<Point>,
+    /// An item the cursor entered while moving towards an open menu, which is
+    /// opened once the cursor stops doing that.
+    pending: Option<Rc<[usize]>>,
+}
+
+impl State {
+    /// Closes all the menus.
+    fn close(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Opens the menus along the given path.
+    fn open(&mut self, path: &[usize]) {
+        if self.path != path {
+            self.path = path.to_vec();
+            self.panels.truncate(path.len());
+            self.exit = None;
+        }
+        self.pending = None;
+    }
+
+    /// Keeps only the menus up to the given length of the path.
+    fn truncate(&mut self, length: usize) {
+        self.path.truncate(length);
+        self.panels.truncate(length);
+        self.pending = None;
+        self.exit = None;
+    }
+
+    /// Whether the given point is between where the cursor left the item at
+    /// the end of the path and its menu, so the cursor may be on its way to
+    /// the menu.
+    fn in_safe_triangle(&self, point: Point) -> bool {
+        let (Some(exit), Some(Some(menu))) = (self.exit, self.panels.last()) else {
+            return false;
+        };
+
+        // The triangle points at the side of the menu facing the item.
+        let x = if menu.x >= exit.x {
+            menu.x
+        } else {
+            menu.x + menu.width
+        };
+
+        triangle_contains(
+            point,
+            [
+                exit,
+                Point::new(x, menu.y),
+                Point::new(x, menu.y + menu.height),
+            ],
+        )
+    }
+}
+
+impl<'a, Message, Theme, Renderer> MenuBar<'a, Message, Theme, Renderer>
+where
+    Message: 'static + Clone,
+    Theme: 'static + Catalog + container::Catalog + scrollable::Catalog,
+    <Theme as container::Catalog>::Class<'a>: From<container::StyleFn<'a, Theme>>,
+    Renderer: 'static + iced_core::text::Renderer,
+{
+    /// Creates a [`MenuBar`] with the given root items.
+    pub fn new(roots: Vec<Item<'a, Message, Theme, Renderer>>) -> Self {
+        Self {
+            instance: Instance::new(Bar {
+                roots: roots.into_iter().map(Node::from).collect(),
+                spacing: Pixels::ZERO,
+                padding: Padding::ZERO,
+                width: Length::Fit,
+                height: Length::Fit,
+                close_on_item_click: None,
+                close_on_background_click: None,
+                close_on_item_click_global: false,
+                close_on_background_click_global: false,
+                safe_bounds_margin: DEFAULT_SAFE_BOUNDS_MARGIN,
+                draw_path: DrawPath::FakeHovering,
+                class: Rc::new(<Theme as Catalog>::default()),
+            }),
+        }
+    }
+}
+
 impl<'a, Message, Theme, Renderer> MenuBar<'a, Message, Theme, Renderer>
 where
     Theme: Catalog,
-    Renderer: renderer::Renderer,
 {
-    /// Creates a [`MenuBar`] with the given root items.
-    pub fn new(mut roots: Vec<Item<'a, Message, Theme, Renderer>>) -> Self {
-        for i in &mut roots {
-            if let Some(m) = i.menu.as_mut() {
-                m.axis = Axis::Vertical;
-            }
-        }
-
-        Self {
-            roots,
-            spacing: Pixels::ZERO,
-            padding: Padding::ZERO,
-            width: Length::Shrink,
-            height: Length::Shrink,
-            close_on_item_click: None,
-            close_on_background_click: None,
-            global_parameters: GlobalParameters {
-                safe_bounds_margin: 50.0,
-                draw_path: DrawPath::FakeHovering,
-                scroll_speed: ScrollSpeed {
-                    line: 60.0,
-                    pixel: 1.0,
-                },
-                close_on_item_click: false,
-                close_on_background_click: false,
-                class: Theme::default(),
-            },
-        }
+    /// The [`Component`] behind the [`MenuBar`].
+    fn bar(&mut self) -> &mut Bar<'a, Message, Theme, Renderer> {
+        self.instance.component_mut()
     }
 
     /// Sets the width of the [`MenuBar`].
     pub fn width(mut self, width: impl Into<Length>) -> Self {
-        self.width = width.into();
+        self.bar().width = width.into();
         self
     }
 
     /// Sets the height of the [`MenuBar`].
     pub fn height(mut self, height: impl Into<Length>) -> Self {
-        self.height = height.into();
+        self.bar().height = height.into();
         self
     }
 
     /// Sets the spacing of the [`MenuBar`].
     pub fn spacing(mut self, spacing: impl Into<Pixels>) -> Self {
-        self.spacing = spacing.into();
+        self.bar().spacing = spacing.into();
         self
     }
 
@@ -175,705 +298,683 @@ where
     /// Defines a rectangular safe area that extends each menu's background bounds by a margin.
     /// If the cursor moves outside this area, the menu will be closed.
     pub fn safe_bounds_margin(mut self, margin: f32) -> Self {
-        self.global_parameters.safe_bounds_margin = margin;
+        self.bar().safe_bounds_margin = margin;
         self
     }
 
     /// Sets the draw path option of the [`MenuBar`]
     pub fn draw_path(mut self, draw_path: DrawPath) -> Self {
-        self.global_parameters.draw_path = draw_path;
-        self
-    }
-
-    /// Sets the scroll speed of the [`Menu`]s in the [`MenuBar`]
-    pub fn scroll_speed(mut self, scroll_speed: ScrollSpeed) -> Self {
-        self.global_parameters.scroll_speed = scroll_speed;
+        self.bar().draw_path = draw_path;
         self
     }
 
     /// Sets the close on item click option of the [`MenuBar`]
     pub fn close_on_item_click(mut self, value: bool) -> Self {
-        self.close_on_item_click = Some(value);
+        self.bar().close_on_item_click = Some(value);
         self
     }
 
     /// Sets the close on background click option of the [`MenuBar`]
     pub fn close_on_background_click(mut self, value: bool) -> Self {
-        self.close_on_background_click = Some(value);
+        self.bar().close_on_background_click = Some(value);
         self
     }
 
     /// Sets the global default close on item click option
     pub fn close_on_item_click_global(mut self, value: bool) -> Self {
-        self.global_parameters.close_on_item_click = value;
+        self.bar().close_on_item_click_global = value;
         self
     }
 
     /// Sets the global default close on background click option
     pub fn close_on_background_click_global(mut self, value: bool) -> Self {
-        self.global_parameters.close_on_background_click = value;
+        self.bar().close_on_background_click_global = value;
         self
     }
 
     /// Sets the padding of the [`MenuBar`].
     pub fn padding(mut self, padding: impl Into<Padding>) -> Self {
-        self.padding = padding.into();
+        self.bar().padding = padding.into();
         self
     }
 
     /// Sets the style of the [`MenuBar`].
-    pub fn style(mut self, style: impl Fn(&Theme, Status) -> Style + 'a) -> Self
+    pub fn style(mut self, style: impl Fn(&Theme) -> Style + 'a) -> Self
     where
-        Theme::Class<'a>: From<StyleFn<'a, Theme, Style>>,
+        <Theme as Catalog>::Class<'a>: From<StyleFn<'a, Theme>>,
     {
-        self.global_parameters.class = (Box::new(style) as StyleFn<'a, Theme, Style>).into();
+        self.bar().class = Rc::new((Box::new(style) as StyleFn<'a, Theme>).into());
         self
     }
 
     /// Sets the class of the input of the [`MenuBar`].
-    pub fn class(mut self, class: impl Into<Theme::Class<'a>>) -> Self {
-        self.global_parameters.class = class.into();
+    pub fn class(mut self, class: impl Into<<Theme as Catalog>::Class<'a>>) -> Self {
+        self.bar().class = Rc::new(class.into());
         self
     }
 }
-impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer>
-    for MenuBar<'_, Message, Theme, Renderer>
+
+forward_widget!(
+    impl['a, Message, Theme, Renderer] MenuBar<'a, Message, Theme, Renderer>
+        => <Message, Theme, Renderer>
+    where [Theme: Catalog]
+);
+
+impl<'a, Message, Theme, Renderer> Bar<'a, Message, Theme, Renderer>
 where
     Theme: Catalog,
-    Renderer: renderer::Renderer,
 {
-    fn size(&self) -> Size<Length> {
-        Size::new(self.width, self.height)
+    /// The item at the given path.
+    fn node(&self, path: &[usize]) -> Option<&Node<'a, Message, Theme, Renderer>> {
+        let (first, rest) = path.split_first()?;
+
+        rest.iter()
+            .try_fold(self.roots.get(*first)?, |node, index| {
+                node.menu.as_ref()?.items.get(*index)
+            })
     }
 
-    fn tag(&self) -> tree::Tag {
-        tree::Tag::of::<MenuBarState>()
+    /// The menu the item at the given path is in.
+    fn parent_menu(&self, path: &[usize]) -> Option<&Panel<'a, Message, Theme, Renderer>> {
+        self.node(path.split_last()?.1)?.menu.as_ref()
     }
 
-    fn state(&self) -> tree::State {
-        tree::State::Some(Box::<MenuBarState>::default())
+    /// Whether clicking the item at the given path closes the menus.
+    fn closes_on_click(&self, path: &[usize]) -> bool {
+        let node = self.node(path);
+        let menu = self.parent_menu(path);
+
+        node.and_then(|node| node.close_on_click)
+            .or_else(|| menu.and_then(|menu| menu.close_on_item_click))
+            .or(self.close_on_item_click)
+            .unwrap_or(self.close_on_item_click_global)
     }
 
-    /// tree: Tree{bar, \[item_tree...]}
-    fn diff(&mut self, tree: &mut Tree) {
-        tree.diff_children_custom(&mut self.roots, |tree, item| item.diff(tree), Item::tree);
+    /// Whether clicking outside of the open menus closes them.
+    fn closes_on_background_click(&self, state: &State) -> bool {
+        state
+            .path
+            .first()
+            .and_then(|root| self.roots.get(*root)?.menu.as_ref())
+            .and_then(|menu| menu.close_on_background_click)
+            .or(self.close_on_background_click)
+            .unwrap_or(self.close_on_background_click_global)
     }
 
-    /// tree: Tree{bar, \[item_tree...]}
-    ///
-    /// out: Node{bar bounds , \[widget_layout, widget_layout, ...]}
-    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) -> Node {
-        // TODO: unify layout code with Menu
+    /// The number of menus open along the path.
+    fn open_menus(&self, state: &State) -> usize {
+        (1..=state.path.len())
+            .take_while(|length| {
+                self.node(&state.path[..*length])
+                    .is_some_and(|node| node.menu.is_some())
+            })
+            .count()
+    }
 
-        let MenuBarState {
-            menu_state: bar_menu_state,
-            ..
-        } = tree.state.downcast_mut::<MenuBarState>();
+    /// How many items of the path stay open with the cursor at the given point.
+    fn kept_open(&self, state: &State, point: Point, bar: Rectangle) -> Option<usize> {
+        if bar.contains(point) {
+            return None;
+        }
 
-        let items_node = flex::resolve(
-            flex::Axis::Horizontal,
-            renderer,
-            &Limits::new(
-                Size {
-                    width: 0.0,
-                    height: limits.min().height,
-                },
-                Size {
-                    width: f32::INFINITY,
-                    height: limits.max().height,
-                },
-            ),
-            Length::Shrink,
-            // self.width,
-            self.height,
-            self.padding,
-            self.spacing,
-            alignment::Alignment::Center,
-            &mut self
-                .roots
-                .iter_mut()
-                .map(|item| &mut item.item)
-                .collect::<Vec<_>>(),
-            &mut tree
-                .children
-                .iter_mut()
-                .map(|tree| &mut tree.children[0])
-                .collect::<Vec<_>>(),
-        );
+        let open = self.open_menus(state);
+        if state.panels.len() < open {
+            // A menu that just opened was not laid out yet.
+            return None;
+        }
 
-        let items_node_bounds = items_node.bounds();
-        #[cfg(feature = "debug_log")]
-        debug!("menu::MenuBar::layout | items_node_bounds: {items_node_bounds:?}");
-
-        let resolved_width = limits.resolve_width(self.width, items_node_bounds.width);
-
-        let lower_bound_rel = self.padding.left - bar_menu_state.scroll_offset;
-        let upper_bound_rel = lower_bound_rel + resolved_width - self.padding.x();
-
-        let slice =
-            MenuSlice::from_bounds_rel(lower_bound_rel, upper_bound_rel, &items_node, |n| {
-                n.bounds().x
-            });
-        #[cfg(feature = "debug_log")]
-        debug!("menu::MenuBar::layout | slice: {slice:?}");
-
-        bar_menu_state.slice = slice;
-
-        let slice_node = if slice.start_index == slice.end_index {
-            let node = &items_node.children()[slice.start_index];
-            let bounds = node.bounds();
-            let start_offset = slice.lower_bound_rel - bounds.x;
-            let width = slice.upper_bound_rel - slice.lower_bound_rel;
-
-            Node::with_children(
-                Size::new(width, items_node.bounds().height),
-                std::iter::once(clip_node_x(node, width, start_offset)).collect(),
-            )
-        } else {
-            let start_node = {
-                let node = &items_node.children()[slice.start_index];
-                let bounds = node.bounds();
-                let start_offset = slice.lower_bound_rel - bounds.x;
-                let width = bounds.width - start_offset;
-                clip_node_x(node, width, start_offset)
-            };
-
-            let end_node = {
-                let node = &items_node.children()[slice.end_index];
-                let bounds = node.bounds();
-                let width = slice.upper_bound_rel - bounds.x;
-                clip_node_x(node, width, 0.0)
-            };
-
-            Node::with_children(
-                items_node_bounds.size(),
-                std::iter::once(start_node)
-                    .chain(
-                        items_node.children()[slice.start_index + 1..slice.end_index]
-                            .iter()
-                            .map(Clone::clone),
-                    )
-                    .chain(std::iter::once(end_node))
-                    .collect(),
-            )
+        let margin = self.safe_bounds_margin;
+        let near = |bounds: &Rectangle| {
+            Rectangle {
+                x: bounds.x - margin,
+                y: bounds.y - margin,
+                width: bounds.width + 2.0 * margin,
+                height: bounds.height + 2.0 * margin,
+            }
+            .contains(point)
         };
 
-        Node::with_children(
-            Size {
-                width: resolved_width,
-                height: items_node_bounds.height,
-            },
-            [
-                // items_node
-                slice_node.translate([bar_menu_state.scroll_offset, 0.0]),
-            ]
-            .into(),
-        )
+        let kept = state.panels[..open]
+            .iter()
+            .rposition(|bounds| bounds.as_ref().is_some_and(near))
+            .map_or(0, |depth| depth + 1);
+
+        (kept < state.path.len()).then_some(kept)
     }
+}
+
+impl<'a, Message, Theme, Renderer> Component<'a, Message, Theme, Renderer>
+    for Bar<'a, Message, Theme, Renderer>
+where
+    Message: 'static + Clone,
+    Theme: 'static + Catalog + container::Catalog + scrollable::Catalog,
+    <Theme as container::Catalog>::Class<'a>: From<container::StyleFn<'a, Theme>>,
+    Renderer: 'static + iced_core::text::Renderer,
+{
+    type State = State;
+    type Event = Interaction<Message>;
 
     fn update(
-        &mut self,
-        tree: &mut Tree,
-        event: &event::Event,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        renderer: &Renderer,
-        shell: &mut Shell<'_, Message>,
-        viewport: &Rectangle,
-    ) {
-        #[cfg(feature = "debug_log")]
-        debug!(target:"menu::MenuBar::update", "");
-
-        let slice_layout = layout.children().next().unwrap();
-
-        let Tree {
-            state,
-            children: item_trees,
-            ..
-        } = tree;
-        let bar = state.downcast_mut::<MenuBarState>();
-        let MenuBarState {
-            global_state,
-            menu_state: bar_menu_state,
-        } = bar;
-
-        let slice = bar_menu_state.slice;
-        itl_iter_slice!(
-            slice,
-            self.roots;iter_mut,
-            item_trees;iter_mut,
-            slice_layout.children()
-        )
-        .for_each(|((item, tree), layout)| {
-            item.update(tree, event, layout, cursor, renderer, shell, viewport);
-        });
-
-        let bar_bounds = layout.bounds();
-        // println!("bar_bounds: {:?}", bar_bounds);
-        // println!("cursor: {:?}", cursor);
-        // println!("cursor in bar_bounds: {:?}", cursor.is_over(bar_bounds));
-
+        &self,
+        state: &mut State,
+        event: Interaction<Message>,
+        _renderer: &Renderer,
+    ) -> Option<Message> {
         match event {
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-                if cursor.is_over(bar_bounds) =>
-            {
-                global_state.pressed = true;
-                if global_state.open {
-                    schedule_close_on_click(
-                        global_state,
-                        &self.global_parameters,
-                        slice,
-                        &mut self.roots,
-                        slice_layout.children(),
-                        cursor,
-                        self.close_on_item_click,
-                        self.close_on_background_click,
-                    );
-                } else {
-                    global_state.schedule(MenuBarTask::OpenOnClick);
-                }
-                shell.capture_event();
-            }
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                global_state.pressed = false;
+            Interaction::Item(message) => return Some(message),
+            Interaction::Press(path) => {
+                state.is_pressed = true;
 
-                if let Some(task) = global_state.task {
-                    match task {
-                        MenuBarTask::OpenOnClick => {
-                            bar.open(
-                                &mut self.roots,
-                                item_trees,
-                                slice_layout.children(),
-                                cursor,
-                                shell,
-                            );
-                        }
-                        MenuBarTask::CloseOnClick => {
-                            bar.close(item_trees, shell);
-                        }
+                // The items in the bar open and close their menus.
+                if let [root] = *path {
+                    if state.path.first() == Some(&root) {
+                        state.close();
+                    } else {
+                        state.open(&path);
                     }
                 }
             }
-            Event::Mouse(mouse::Event::CursorMoved { .. }) if global_state.open => {
-                if cursor.is_over(bar_bounds) {
-                    try_open_menu(
-                        &mut self.roots,
-                        bar_menu_state,
-                        item_trees,
-                        slice_layout.children(),
-                        cursor,
-                        shell,
-                    );
-                    shell.capture_event();
-                } else {
-                    bar.close(item_trees, shell);
+            Interaction::Release(path) => {
+                state.is_pressed = false;
+
+                let is_leaf = self.node(&path).is_some_and(|node| node.menu.is_none());
+                if path.len() > 1 && is_leaf && self.closes_on_click(&path) {
+                    state.close();
                 }
             }
-            Event::Mouse(mouse::Event::WheelScrolled { delta })
-                if cursor.is_over(bar_bounds)
-                    && slice_layout.bounds().width > layout.bounds().width =>
+            Interaction::Enter(path, at) => {
+                if path.len() == 1 {
+                    // Once a menu is open, moving over the bar switches menus.
+                    if !state.path.is_empty() {
+                        state.open(&path);
+                    }
+                    return None;
+                }
+
+                if !state.path.starts_with(&path[..path.len() - 1]) {
+                    return None;
+                }
+
+                let leaves_open_menu = state.path.len() >= path.len()
+                    && state.path[..path.len()] != *path
+                    && self.open_menus(state) >= path.len();
+
+                if leaves_open_menu && at.is_some_and(|at| state.in_safe_triangle(at)) {
+                    state.pending = Some(path);
+                    return None;
+                }
+
+                open_item(self, state, &path);
+            }
+            Interaction::Exit(path, at) => {
+                if state.path == *path {
+                    state.exit = at;
+                }
+            }
+            Interaction::Panel(depth, bounds) => {
+                if depth < state.path.len() {
+                    if state.panels.len() <= depth {
+                        state.panels.resize(depth + 1, None);
+                    }
+                    state.panels[depth] = Some(bounds);
+                }
+            }
+            Interaction::Pressed(is_pressed) => state.is_pressed = is_pressed,
+            Interaction::Outside(depth) => {
+                if depth == 0 && self.closes_on_background_click(state) {
+                    state.close();
+                }
+            }
+            Interaction::Truncate(length) => state.truncate(length),
+            Interaction::Settle => {
+                if let Some(path) = state.pending.take() {
+                    open_item(self, state, &path);
+                }
+            }
+        }
+
+        None
+    }
+
+    fn listen(
+        &self,
+        state: &State,
+        event: &Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Action<Interaction<Message>> {
+        if state.path.is_empty() {
+            return Action::none();
+        }
+
+        match event {
+            Event::Mouse(mouse::Event::ButtonReleased(_))
+            | Event::Touch(touch::Event::FingerLifted { .. })
+                if state.is_pressed =>
             {
-                let scroll_speed = self.global_parameters.scroll_speed;
-                let delta_x = match delta {
-                    mouse::ScrollDelta::Lines { x, .. } => x * scroll_speed.line,
-                    mouse::ScrollDelta::Pixels { x, .. } => x * scroll_speed.pixel,
+                Action::publish(Interaction::Pressed(false))
+            }
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                let Some(point) = cursor.observe().position() else {
+                    return Action::none();
                 };
 
-                let min_offset = -(slice_layout.bounds().width - layout.bounds().width);
-
-                bar_menu_state.scroll_offset =
-                    (bar_menu_state.scroll_offset + delta_x).clamp(min_offset, 0.0);
-                shell.invalidate_layout();
-                shell.request_redraw();
-                shell.capture_event();
-            }
-            Event::Window(window::Event::Resized { .. }) => {
-                if slice_layout.bounds().width > layout.bounds().width {
-                    let min_offset = -(slice_layout.bounds().width - layout.bounds().width);
-
-                    bar_menu_state.scroll_offset =
-                        bar_menu_state.scroll_offset.clamp(min_offset, 0.0);
+                if state.pending.is_some() && !state.in_safe_triangle(point) {
+                    return Action::publish(Interaction::Settle);
                 }
-                shell.invalidate_layout();
-                shell.request_redraw();
-            }
-            _ => {}
-        }
 
-        #[cfg(feature = "debug_log")]
-        debug!(target:"menu::MenuBar::update", "return | bar: {bar:?}");
-    }
-
-    fn operate(
-        &mut self,
-        tree: &mut Tree,
-        layout: Layout<'_>,
-        renderer: &Renderer,
-        operation: &mut dyn Operation<()>,
-    ) {
-        let slice_layout = layout.children().next().unwrap();
-
-        let MenuBarState {
-            menu_state: bar_menu_state,
-            ..
-        } = tree.state.downcast_ref::<MenuBarState>();
-
-        let slice = bar_menu_state.slice;
-
-        operation.container(None, layout.bounds());
-        operation.traverse(&mut |operation| {
-            itl_iter_slice!(slice, self.roots;iter_mut, tree.children;iter_mut, slice_layout.children())
-                .for_each(|((child, state), layout)| {
-                    child.operate(state, layout, renderer, operation);
-                });
-        });
-    }
-
-    fn mouse_interaction(
-        &self,
-        tree: &Tree,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        _viewport: &Rectangle,
-        renderer: &Renderer,
-    ) -> mouse::Interaction {
-        let slice_layout = layout.children().next().unwrap();
-
-        let MenuBarState {
-            menu_state: bar_menu_state,
-            ..
-        } = tree.state.downcast_ref::<MenuBarState>();
-
-        itl_iter_slice!(bar_menu_state.slice, self.roots;iter, tree.children;iter, slice_layout.children())
-            .map(|((item, tree), layout)| item.mouse_interaction(tree, layout, cursor, renderer))
-            .max()
-            .unwrap_or_default()
-    }
-
-    fn draw(
-        &self,
-        tree: &Tree,
-        renderer: &mut Renderer,
-        theme: &Theme,
-        style: &renderer::Style,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-    ) {
-        let slice_layout = layout.children().next().unwrap();
-
-        let MenuBarState {
-            global_state,
-            menu_state: bar_menu_state,
-        } = tree.state.downcast_ref::<MenuBarState>();
-
-        let slice = bar_menu_state.slice;
-
-        let styling = theme.style(&self.global_parameters.class, Status::Active);
-        renderer.fill_quad(
-            renderer::Quad {
-                bounds: layout.bounds(),
-                border: styling.bar_border,
-                shadow: styling.bar_shadow,
-                ..Default::default()
-            },
-            styling.bar_background,
-        );
-
-        if let (DrawPath::Backdrop, true, Some(active)) = (
-            &self.global_parameters.draw_path,
-            global_state.open,
-            bar_menu_state.active,
-        ) {
-            let active_in_slice = active - slice.start_index;
-            let active_bounds = slice_layout
-                .children()
-                .nth(active_in_slice)
-                .expect(
-                    "Index (in slice space) is not within the menu bar layout. \
-                    This should not happen, please report this issue",
-                )
-                .bounds();
-
-            renderer.fill_quad(
-                renderer::Quad {
-                    bounds: active_bounds,
-                    border: styling.path_border,
-                    ..Default::default()
-                },
-                styling.path,
-            );
-        }
-
-        renderer.with_layer(
-            Rectangle {
-                x: layout.bounds().x + self.padding.left,
-                y: layout.bounds().y + self.padding.top,
-                width: layout.bounds().width - self.padding.x(),
-                height: layout.bounds().height - self.padding.y(),
-            },
-            |r| {
-                itl_iter_slice!(slice, self.roots;iter, tree.children;iter, slice_layout.children())
-                .for_each(|((item, tree), layout)| {
-                    item.draw(tree, r, theme, style, layout, cursor, viewport);
-                });
-            },
-        );
-    }
-
-    fn overlay<'b>(
-        &'b mut self,
-        tree: &'b mut Tree,
-        layout: Layout<'b>,
-        renderer: &Renderer,
-        viewport: &Rectangle,
-        translation: iced_core::Vector,
-    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        #[cfg(feature = "debug_log")]
-        debug!(target:"menu::MenuBar::overlay", "");
-        let bar = tree.state.downcast_mut::<MenuBarState>();
-
-        if bar.global_state.open {
-            #[cfg(feature = "debug_log")]
-            debug!(target:"menu::MenuBar::overlay", "return | Menu Overlay");
-            Some(
-                MenuBarOverlay {
-                    menu_bar: self,
-                    layout,
-                    translation,
-                    tree,
+                if state.is_pressed || state.in_safe_triangle(point) {
+                    return Action::none();
                 }
-                .overlay_element(),
-            )
-        } else {
-            #[cfg(feature = "debug_log")]
-            debug!(target:"menu::MenuBar::overlay", "state not open | try return root overlays");
-            let slice_layout = layout.children().next()?;
 
-            let Tree {
-                state,
-                children: item_trees,
-                ..
-            } = tree;
-            let bar = state.downcast_mut::<MenuBarState>();
-            let MenuBarState {
-                menu_state: bar_menu_state,
-                ..
-            } = bar;
-
-            let slice = bar_menu_state.slice;
-
-            let overlays = itl_iter_slice!(slice, self.roots;iter_mut, item_trees;iter_mut, slice_layout.children())
-                .filter_map(|((item, item_tree), item_layout)| {
-                    item.item.as_widget_mut().overlay(
-                        &mut item_tree.children[0],
-                        item_layout,
-                        renderer,
-                        viewport,
-                        translation,
-                    )
-                })
-                .collect::<Vec<_>>();
-
-            if overlays.is_empty() {
-                #[cfg(feature = "debug_log")]
-                debug!(target:"menu::MenuBar::overlay", "return | None");
-                None
-            } else {
-                #[cfg(feature = "debug_log")]
-                debug!(target:"menu::MenuBar::overlay", "return | Root Item Overlay");
-                Some(overlay::Group::with_children(overlays).overlay())
+                self.kept_open(state, point, bounds)
+                    .map_or_else(Action::none, |length| {
+                        Action::publish(Interaction::Truncate(length))
+                    })
             }
+            _ => Action::none(),
+        }
+    }
+
+    fn view(
+        &self,
+        state: &State,
+    ) -> impl iced_widget::Widget<Interaction<Message>, Theme, Renderer> + 'a {
+        let roots = self
+            .roots
+            .iter()
+            .enumerate()
+            .map(|(index, node)| self.item(node, &Rc::from([index]), state))
+            .collect();
+
+        let class = Rc::clone(&self.class);
+
+        container(
+            Row::from_vec(roots)
+                .spacing(self.spacing)
+                .align_y(Alignment::Center),
+        )
+        .padding(self.padding)
+        .width(self.width)
+        .height(self.height)
+        .style(move |theme: &Theme| {
+            let style = Catalog::style(theme, &class);
+
+            container::Style {
+                background: Some(style.bar_background),
+                border: style.bar_border,
+                shadow: style.bar_shadow,
+                ..container::Style::default()
+            }
+        })
+    }
+}
+
+/// Opens the item at the given path: its menu if it has one, or else it
+/// closes the menus of the other items next to it.
+fn open_item<Message, Theme, Renderer>(
+    bar: &Bar<'_, Message, Theme, Renderer>,
+    state: &mut State,
+    path: &[usize],
+) where
+    Theme: Catalog,
+{
+    if bar.node(path).is_some_and(|node| node.menu.is_some()) {
+        state.open(path);
+    } else {
+        let parent = &path[..path.len() - 1];
+        if state.path.len() > parent.len() {
+            state.truncate(parent.len());
         }
     }
 }
-impl<'a, Message, Theme, Renderer> From<MenuBar<'a, Message, Theme, Renderer>>
-    for Element<'a, Message, Theme, Renderer>
+
+impl<'a, Message, Theme, Renderer> Bar<'a, Message, Theme, Renderer>
 where
-    Message: 'a,
-    Theme: 'a + Catalog,
-    Renderer: 'a + renderer::Renderer,
+    Message: 'static + Clone,
+    Theme: 'static + Catalog + container::Catalog + scrollable::Catalog,
+    <Theme as container::Catalog>::Class<'a>: From<container::StyleFn<'a, Theme>>,
+    Renderer: 'static + iced_core::text::Renderer,
 {
-    fn from(value: MenuBar<'a, Message, Theme, Renderer>) -> Self {
-        Self::new(value)
+    /// Builds an item, with its menu next to it if it is open.
+    fn item(
+        &self,
+        node: &Node<'a, Message, Theme, Renderer>,
+        path: &Rc<[usize]>,
+        state: &State,
+    ) -> Element<'a, Interaction<Message>, Theme, Renderer> {
+        let is_open = state.path.starts_with(path);
+        let depth = path.len() - 1;
+
+        let path_style: PathStyle<'a, Theme> = {
+            let class = Rc::clone(&self.class);
+            Rc::new(move |theme: &Theme| {
+                let style = Catalog::style(theme, &class);
+                (style.path, style.path_border)
+            })
+        };
+
+        let item = ItemArea::new(
+            node.slot.lend()._map(Interaction::Item),
+            Rc::clone(path),
+            is_open,
+            self.draw_path,
+            path_style,
+        );
+
+        let placement = |menu: &Panel<'a, Message, Theme, Renderer>| {
+            if depth == 0 {
+                Placement::Below(menu.offset)
+            } else {
+                Placement::Beside(menu.offset)
+            }
+        };
+
+        match node.menu.as_ref() {
+            Some(menu) => {
+                let popup = is_open.then(|| opaque(self.menu(menu, path, state)));
+
+                Anchored::new(item, popup, placement(menu))
+                    .on_press_outside(Some(Interaction::Outside(depth)))
+                    ._boxed()
+            }
+            None => item._boxed(),
+        }
     }
+
+    /// Builds an open menu.
+    fn menu(
+        &self,
+        menu: &Panel<'a, Message, Theme, Renderer>,
+        path: &[usize],
+        state: &State,
+    ) -> Element<'a, Interaction<Message>, Theme, Renderer> {
+        let items = menu
+            .items
+            .iter()
+            .enumerate()
+            .map(|(index, node)| {
+                let path: Rc<[usize]> = path.iter().copied().chain([index]).collect();
+                self.item(node, &path, state)
+            })
+            .collect();
+
+        let class = Rc::clone(&self.class);
+
+        let panel = container(scrollable(equal_width_column(
+            items,
+            menu.spacing,
+            menu.width,
+        )))
+        .padding(menu.padding)
+        .style(move |theme: &Theme| {
+            let style = Catalog::style(theme, &class);
+
+            container::Style {
+                background: Some(style.menu_background),
+                border: style.menu_border,
+                shadow: style.menu_shadow,
+                ..container::Style::default()
+            }
+        });
+
+        PanelArea::new(panel, path.len() - 1)._boxed()
+    }
+}
+
+/// A column of items that are all as wide as the widest of them, or as the
+/// given width when it is fixed.
+fn equal_width_column<Message, Theme, Renderer>(
+    items: Vec<Element<'_, Message, Theme, Renderer>>,
+    spacing: Pixels,
+    width: Length,
+) -> CustomLayout<'_, Message, Theme, Renderer>
+where
+    Renderer: renderer::Renderer,
+{
+    CustomLayout::new(items, move |items, trees, renderer, limits| {
+        let width = if let Length::Fixed(width) = width {
+            width
+        } else {
+            let fit = limits.width(Length::Shrink);
+
+            items
+                .iter_mut()
+                .zip(trees.iter_mut())
+                .map(|(item, tree)| {
+                    item.layout(tree, renderer, &fit);
+                    tree.size.width
+                })
+                .fold(0.0, f32::max)
+        };
+
+        let item_limits =
+            iced_core::layout::Limits::new(Size::new(width, 0.0), Size::new(width, f32::INFINITY));
+
+        let mut y = 0.0;
+        for (item, tree) in items.iter_mut().zip(trees.iter_mut()) {
+            item.layout(tree, renderer, &item_limits);
+            tree.translation = Vector::new(0.0, y);
+            y += tree.size.height + spacing.0;
+        }
+
+        Size::new(width, (y - spacing.0).max(0.0))
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iced_widget::text::Text;
+    use iced_widget::text;
 
-    #[derive(Clone, Debug)]
-    #[allow(dead_code)]
-    enum TestMessage {
-        Action1,
-        Action2,
+    #[derive(Debug, Clone, PartialEq)]
+    enum Message {
+        Clicked,
     }
 
-    type TestMenuBar<'a> = MenuBar<'a, TestMessage, iced_widget::Theme, iced_widget::Renderer>;
+    type TestMenuBar = MenuBar<'static, Message, iced_widget::Theme, ()>;
+    type TestBar = Bar<'static, Message, iced_widget::Theme, ()>;
 
-    #[test]
-    fn menu_bar_new_creates_instance() {
-        let items = vec![Item::new(Text::new("File")), Item::new(Text::new("Edit"))];
-
-        let menu_bar = TestMenuBar::new(items);
-        assert_eq!(menu_bar.roots.len(), 2);
-        assert_eq!(menu_bar.spacing, Pixels::ZERO);
-        assert_eq!(menu_bar.width, Length::Shrink);
-        assert_eq!(menu_bar.height, Length::Shrink);
+    fn item(label: &'static str) -> Item<'static, Message, iced_widget::Theme, ()> {
+        Item::new(text(label))
     }
 
-    #[test]
-    fn menu_bar_width_sets_value() {
-        let items = vec![Item::new(Text::new("File"))];
-        let menu_bar = TestMenuBar::new(items).width(Length::Fill);
-        assert_eq!(menu_bar.width, Length::Fill);
+    fn menu(
+        items: Vec<Item<'static, Message, iced_widget::Theme, ()>>,
+    ) -> Menu<'static, Message, iced_widget::Theme, ()> {
+        Menu::new(items)
     }
 
-    #[test]
-    fn menu_bar_height_sets_value() {
-        let items = vec![Item::new(Text::new("File"))];
-        let menu_bar = TestMenuBar::new(items).height(Length::Fixed(50.0));
-        assert_eq!(menu_bar.height, Length::Fixed(50.0));
+    /// File > (Open, Recent > (One, Two)), Edit > (Undo)
+    fn menu_bar() -> TestMenuBar {
+        TestMenuBar::new(vec![
+            Item::with_menu(
+                text("File"),
+                menu(vec![
+                    item("Open"),
+                    Item::with_menu(text("Recent"), menu(vec![item("One"), item("Two")])),
+                ]),
+            ),
+            Item::with_menu(text("Edit"), menu(vec![item("Undo")])),
+        ])
     }
 
-    #[test]
-    fn menu_bar_spacing_sets_value() {
-        let items = vec![Item::new(Text::new("File"))];
-        let menu_bar = TestMenuBar::new(items).spacing(Pixels(10.0));
-        assert_eq!(menu_bar.spacing, Pixels(10.0));
+    fn bar(menu_bar: &TestMenuBar) -> std::cell::Ref<'_, TestBar> {
+        menu_bar
+            .instance
+            .component()
+            .expect("the menu bar has not been shown")
     }
 
-    #[test]
-    fn menu_bar_padding_sets_value() {
-        let items = vec![Item::new(Text::new("File"))];
-        let menu_bar = TestMenuBar::new(items).padding(Padding::new(5.0));
-        assert_eq!(menu_bar.padding, Padding::new(5.0));
+    fn interact(
+        menu_bar: &TestMenuBar,
+        state: &mut State,
+        event: Interaction<Message>,
+    ) -> Option<Message> {
+        Component::update(&*bar(menu_bar), state, event, &())
     }
 
-    #[test]
-    fn menu_bar_safe_bounds_margin_sets_value() {
-        let items = vec![Item::new(Text::new("File"))];
-        let menu_bar = TestMenuBar::new(items).safe_bounds_margin(100.0);
-        #[allow(clippy::float_cmp)]
-        {
-            assert_eq!(menu_bar.global_parameters.safe_bounds_margin, 100.0);
-        }
+    fn path(path: &[usize]) -> Rc<[usize]> {
+        Rc::from(path)
     }
 
     #[test]
-    fn menu_bar_close_on_item_click_sets_value() {
-        let items = vec![Item::new(Text::new("File"))];
-        let menu_bar = TestMenuBar::new(items).close_on_item_click(true);
-        assert_eq!(menu_bar.close_on_item_click, Some(true));
+    fn pressing_an_item_in_the_bar_toggles_its_menu() {
+        let menu_bar = menu_bar();
+        let mut state = State::default();
+
+        let _ = interact(&menu_bar, &mut state, Interaction::Press(path(&[0])));
+        assert_eq!(state.path, [0]);
+
+        let _ = interact(&menu_bar, &mut state, Interaction::Press(path(&[0])));
+        assert!(state.path.is_empty());
     }
 
     #[test]
-    fn menu_bar_close_on_background_click_sets_value() {
-        let items = vec![Item::new(Text::new("File"))];
-        let menu_bar = TestMenuBar::new(items).close_on_background_click(true);
-        assert_eq!(menu_bar.close_on_background_click, Some(true));
+    fn hovering_the_bar_switches_menus_only_once_one_is_open() {
+        let menu_bar = menu_bar();
+        let mut state = State::default();
+
+        let _ = interact(&menu_bar, &mut state, Interaction::Enter(path(&[1]), None));
+        assert!(state.path.is_empty());
+
+        let _ = interact(&menu_bar, &mut state, Interaction::Press(path(&[0])));
+        let _ = interact(&menu_bar, &mut state, Interaction::Enter(path(&[1]), None));
+        assert_eq!(state.path, [1]);
     }
 
     #[test]
-    fn menu_bar_close_on_item_click_global_sets_value() {
-        let items = vec![Item::new(Text::new("File"))];
-        let menu_bar = TestMenuBar::new(items).close_on_item_click_global(true);
-        assert!(menu_bar.global_parameters.close_on_item_click);
+    fn hovering_items_opens_and_closes_their_menus() {
+        let menu_bar = menu_bar();
+        let mut state = State::default();
+
+        let _ = interact(&menu_bar, &mut state, Interaction::Press(path(&[0])));
+        let _ = interact(
+            &menu_bar,
+            &mut state,
+            Interaction::Enter(path(&[0, 1]), None),
+        );
+        assert_eq!(state.path, [0, 1]);
+
+        let _ = interact(
+            &menu_bar,
+            &mut state,
+            Interaction::Enter(path(&[0, 0]), None),
+        );
+        assert_eq!(state.path, [0]);
     }
 
     #[test]
-    fn menu_bar_close_on_background_click_global_sets_value() {
-        let items = vec![Item::new(Text::new("File"))];
-        let menu_bar = TestMenuBar::new(items).close_on_background_click_global(true);
-        assert!(menu_bar.global_parameters.close_on_background_click);
+    fn clicking_an_item_closes_the_menus_when_asked_to() {
+        let menu_bar = menu_bar().close_on_item_click_global(true);
+        let mut state = State::default();
+
+        let _ = interact(&menu_bar, &mut state, Interaction::Press(path(&[0])));
+        let _ = interact(&menu_bar, &mut state, Interaction::Release(path(&[0, 0])));
+        assert!(state.path.is_empty());
+
+        let menu_bar = self::menu_bar();
+        let _ = interact(&menu_bar, &mut state, Interaction::Press(path(&[0])));
+        let _ = interact(&menu_bar, &mut state, Interaction::Release(path(&[0, 0])));
+        assert_eq!(state.path, [0]);
     }
 
     #[test]
-    fn menu_bar_with_multiple_items() {
-        let items = vec![
-            Item::new(Text::new("File")),
-            Item::new(Text::new("Edit")),
-            Item::new(Text::new("View")),
-            Item::new(Text::new("Help")),
-        ];
+    fn clicking_outside_closes_the_menus_when_asked_to() {
+        let menu_bar = menu_bar().close_on_background_click(true);
+        let mut state = State::default();
 
-        let menu_bar = TestMenuBar::new(items);
-        assert_eq!(menu_bar.roots.len(), 4);
+        let _ = interact(&menu_bar, &mut state, Interaction::Press(path(&[0])));
+        let _ = interact(&menu_bar, &mut state, Interaction::Outside(0));
+        assert!(state.path.is_empty());
     }
 
     #[test]
-    fn menu_bar_chained_configuration() {
-        let items = vec![Item::new(Text::new("File"))];
+    fn messages_of_the_items_are_passed_on() {
+        let menu_bar = menu_bar();
 
-        let menu_bar = TestMenuBar::new(items)
-            .width(Length::Fill)
-            .height(Length::Fixed(40.0))
-            .spacing(Pixels(5.0))
-            .padding(Padding::new(10.0))
-            .safe_bounds_margin(75.0)
-            .close_on_item_click(true)
-            .close_on_background_click(true);
+        let message = interact(
+            &menu_bar,
+            &mut State::default(),
+            Interaction::Item(Message::Clicked),
+        );
 
-        assert_eq!(menu_bar.width, Length::Fill);
-        assert_eq!(menu_bar.height, Length::Fixed(40.0));
-        assert_eq!(menu_bar.spacing, Pixels(5.0));
-        assert_eq!(menu_bar.padding, Padding::new(10.0));
-        #[allow(clippy::float_cmp)]
-        {
-            assert_eq!(menu_bar.global_parameters.safe_bounds_margin, 75.0);
-        }
-        assert_eq!(menu_bar.close_on_item_click, Some(true));
-        assert_eq!(menu_bar.close_on_background_click, Some(true));
+        assert_eq!(message, Some(Message::Clicked));
     }
 
     #[test]
-    fn menu_bar_tag_returns_state_tag() {
-        let items = vec![Item::new(Text::new("File"))];
-        let menu_bar = TestMenuBar::new(items);
+    fn moving_away_from_the_menus_closes_them() {
+        let menu_bar = menu_bar();
+        let bar = bar(&menu_bar);
+        let mut state = State {
+            path: vec![0, 1],
+            panels: vec![
+                Some(Rectangle::new(
+                    Point::new(0.0, 30.0),
+                    Size::new(100.0, 100.0),
+                )),
+                Some(Rectangle::new(
+                    Point::new(100.0, 60.0),
+                    Size::new(100.0, 100.0),
+                )),
+            ],
+            ..State::default()
+        };
+        let over_bar = Rectangle::new(Point::ORIGIN, Size::new(300.0, 30.0));
 
-        let tag = Widget::<TestMessage, iced_widget::Theme, iced_widget::Renderer>::tag(&menu_bar);
-        assert_eq!(tag, tree::Tag::of::<MenuBarState>());
+        assert_eq!(
+            bar.kept_open(&state, Point::new(150.0, 100.0), over_bar),
+            None
+        );
+        assert_eq!(
+            bar.kept_open(&state, Point::new(20.0, 20.0), over_bar),
+            None
+        );
+        assert_eq!(
+            bar.kept_open(&state, Point::new(20.0, 175.0), over_bar),
+            Some(1)
+        );
+        assert_eq!(
+            bar.kept_open(&state, Point::new(500.0, 500.0), over_bar),
+            Some(0)
+        );
+
+        let _ = state.panels.pop();
+        assert_eq!(
+            bar.kept_open(&state, Point::new(500.0, 500.0), over_bar),
+            None,
+            "a menu that was not laid out yet keeps the menus open"
+        );
     }
 
     #[test]
-    fn menu_bar_children_returns_item_trees() {
-        let items = vec![Item::new(Text::new("File")), Item::new(Text::new("Edit"))];
-
-        let mut menu_bar = TestMenuBar::new(items);
-
-        let children = {
-            let mut tree = Tree::new(
-                &menu_bar as &dyn Widget<TestMessage, iced_widget::Theme, iced_widget::Renderer>,
-            );
-
-            menu_bar.diff(&mut tree);
-
-            tree.children
+    fn the_safe_triangle_delays_opening_another_item() {
+        let menu_bar = menu_bar();
+        let mut state = State {
+            path: vec![0, 1],
+            panels: vec![
+                Some(Rectangle::new(
+                    Point::new(0.0, 30.0),
+                    Size::new(100.0, 100.0),
+                )),
+                Some(Rectangle::new(
+                    Point::new(100.0, 40.0),
+                    Size::new(100.0, 100.0),
+                )),
+            ],
+            exit: Some(Point::new(60.0, 60.0)),
+            ..State::default()
         };
 
-        assert_eq!(children.len(), 2);
-    }
+        let _ = interact(
+            &menu_bar,
+            &mut state,
+            Interaction::Enter(path(&[0, 0]), Some(Point::new(80.0, 58.0))),
+        );
+        assert_eq!(state.path, [0, 1]);
+        assert!(state.pending.is_some());
 
-    #[test]
-    fn menu_bar_size_returns_configured_size() {
-        let items = vec![Item::new(Text::new("File"))];
-        let menu_bar = TestMenuBar::new(items)
-            .width(Length::Fill)
-            .height(Length::Fixed(40.0));
-
-        let size =
-            Widget::<TestMessage, iced_widget::Theme, iced_widget::Renderer>::size(&menu_bar);
-        assert_eq!(size.width, Length::Fill);
-        assert_eq!(size.height, Length::Fixed(40.0));
-    }
-
-    #[test]
-    fn menu_bar_converts_to_element() {
-        let items = vec![Item::new(Text::new("File"))];
-        let menu_bar = TestMenuBar::new(items);
-        let _element: Element<TestMessage, iced_widget::Theme, iced_widget::Renderer> =
-            menu_bar.into();
+        let _ = interact(&menu_bar, &mut state, Interaction::Settle);
+        assert_eq!(state.path, [0]);
     }
 }

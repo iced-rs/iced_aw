@@ -20,6 +20,8 @@
 #[macro_use]
 mod common;
 
+use iced::Widget as _;
+
 use iced::Theme;
 use iced_aw::{
     TimePicker,
@@ -36,7 +38,9 @@ enum Message {
 }
 
 // Helper function to create a button with explicit Theme type
-fn create_button<'a>(text: &'a str) -> iced_widget::Button<'a, Message, Theme> {
+fn create_button<'a>(
+    text: &'a str,
+) -> iced_widget::Button<'a, Message, iced_widget::Text<'a, Theme>, Theme> {
     button(Text::new(text)).on_press(Message::Open)
 }
 
@@ -57,7 +61,7 @@ fn time_picker_can_find_underlay_button_text() -> Result<(), Error> {
 
     let (mut app, _) = App::new(move || {
         let button = create_button("Open Time Picker");
-        TimePicker::new(false, time, button, Message::Cancel, Message::Submit).into()
+        TimePicker::new(false, time, button, Message::Cancel, Message::Submit).boxed()
     });
     let ui = simulator(&app);
     process_messages(ui, &mut app);
@@ -84,7 +88,7 @@ fn time_picker_underlay_button_opens_picker() -> Result<(), Error> {
 
     let (mut app, _) = App::new(move || {
         let button = create_button("Open Time Picker");
-        TimePicker::new(false, time, button, Message::Cancel, Message::Submit).into()
+        TimePicker::new(false, time, button, Message::Cancel, Message::Submit).boxed()
     });
 
     // Verify the underlay button is clickable and produces Message::Open
@@ -106,7 +110,7 @@ fn time_picker_underlay_button_opens_picker() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -139,7 +143,7 @@ fn time_picker_hour_up_arrow_increments_hour() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -169,7 +173,7 @@ fn time_picker_hour_down_arrow_decrements_hour() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -199,7 +203,7 @@ fn time_picker_minute_up_arrow_increments_minute() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -232,7 +236,7 @@ fn time_picker_minute_down_arrow_decrements_minute() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -265,7 +269,7 @@ fn time_picker_time_wraps_at_hour_boundaries() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -292,7 +296,7 @@ fn time_picker_time_wraps_at_minute_boundaries() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -324,7 +328,7 @@ fn time_picker_displays_12h_format_correctly() -> Result<(), Error> {
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Time Picker");
-        TimePicker::new(true, time, button, Message::Cancel, Message::Submit).into()
+        TimePicker::new(true, time, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -347,7 +351,7 @@ fn time_picker_displays_am_indicator_correctly() -> Result<(), Error> {
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Time Picker");
-        TimePicker::new(true, time, button, Message::Cancel, Message::Submit).into()
+        TimePicker::new(true, time, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -377,7 +381,7 @@ fn time_picker_displays_seconds_when_enabled() -> Result<(), Error> {
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
             .show_seconds()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -403,7 +407,7 @@ fn time_picker_second_up_arrow_increments_second() -> Result<(), Error> {
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
             .show_seconds()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -438,7 +442,7 @@ fn time_picker_second_down_arrow_decrements_second() -> Result<(), Error> {
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
             .show_seconds()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -475,7 +479,7 @@ fn time_picker_cancel_button_produces_cancel_message() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -509,7 +513,7 @@ fn time_picker_submit_button_produces_submit_message() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -543,7 +547,7 @@ fn time_picker_submit_returns_correct_time() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -597,7 +601,7 @@ fn time_picker_adjust_time_then_submit_workflow() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -660,7 +664,7 @@ fn time_picker_keyboard_navigation_workflow() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -699,7 +703,7 @@ fn time_picker_complete_12h_format_workflow() -> Result<(), Error> {
 
     let (mut app, _) = App::new(move || {
         let button = create_button("Open Time Picker");
-        TimePicker::new(true, time, button, Message::Cancel, Message::Submit).into()
+        TimePicker::new(true, time, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -764,7 +768,7 @@ fn time_picker_mouse_click_hour_up_arrow() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -794,7 +798,7 @@ fn time_picker_mouse_click_hour_down_arrow() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -824,7 +828,7 @@ fn time_picker_mouse_multiple_hour_clicks() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -857,7 +861,7 @@ fn time_picker_mouse_hour_wraps_forward_at_boundary() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -884,7 +888,7 @@ fn time_picker_mouse_hour_wraps_backward_at_boundary() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -913,7 +917,7 @@ fn time_picker_mouse_click_second_up_arrow() -> Result<(), Error> {
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
             .show_seconds()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -952,7 +956,7 @@ fn time_picker_mouse_click_second_down_arrow() -> Result<(), Error> {
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
             .show_seconds()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -990,7 +994,7 @@ fn time_picker_mouse_multiple_second_clicks() -> Result<(), Error> {
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
             .show_seconds()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -1031,7 +1035,7 @@ fn time_picker_mouse_second_wraps_at_boundary() -> Result<(), Error> {
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
             .show_seconds()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -1063,7 +1067,7 @@ fn time_picker_mouse_12h_hour_up_arrow() -> Result<(), Error> {
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Time Picker");
-        TimePicker::new(true, time, button, Message::Cancel, Message::Submit).into()
+        TimePicker::new(true, time, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -1089,7 +1093,7 @@ fn time_picker_mouse_12h_hour_down_arrow() -> Result<(), Error> {
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Time Picker");
-        TimePicker::new(true, time, button, Message::Cancel, Message::Submit).into()
+        TimePicker::new(true, time, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -1115,7 +1119,7 @@ fn time_picker_mouse_12h_hour_wraps_from_11_to_12() -> Result<(), Error> {
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Time Picker");
-        TimePicker::new(true, time, button, Message::Cancel, Message::Submit).into()
+        TimePicker::new(true, time, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -1142,7 +1146,7 @@ fn time_picker_mouse_12h_hour_wraps_from_12_to_1() -> Result<(), Error> {
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Time Picker");
-        TimePicker::new(true, time, button, Message::Cancel, Message::Submit).into()
+        TimePicker::new(true, time, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -1175,7 +1179,7 @@ fn time_picker_mouse_adjust_hour_and_minute_workflow() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -1213,7 +1217,7 @@ fn time_picker_mouse_decrement_hour_and_minute_workflow() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -1250,7 +1254,7 @@ fn time_picker_mouse_adjust_all_fields_with_seconds() -> Result<(), Error> {
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
             .show_seconds()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -1293,7 +1297,7 @@ fn time_picker_mouse_rapid_hour_adjustments() -> Result<(), Error> {
         let button = create_button("Open Time Picker");
         TimePicker::new(true, time, button, Message::Cancel, Message::Submit)
             .use_24h()
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -1336,7 +1340,7 @@ fn time_picker_mouse_12h_pm_hour_adjustments() -> Result<(), Error> {
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Time Picker");
-        TimePicker::new(true, time, button, Message::Cancel, Message::Submit).into()
+        TimePicker::new(true, time, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);

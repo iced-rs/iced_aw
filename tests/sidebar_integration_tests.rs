@@ -15,6 +15,8 @@
 #[macro_use]
 mod common;
 
+use iced::Widget as _;
+
 use iced_aw::sidebar::{Sidebar, SidebarPosition, SidebarWithContent, TabLabel};
 use iced_test::Error;
 use iced_widget::text::Text;
@@ -47,7 +49,7 @@ fn sidebar_can_find_tab_text_labels() -> Result<(), Error> {
             .push(TabId::Home, TabLabel::Text("Home".to_string()))
             .push(TabId::Settings, TabLabel::Text("Settings".to_string()))
             .push(TabId::Profile, TabLabel::Text("Profile".to_string()))
-            .into()
+            .boxed()
     });
 
     let ui = simulator(&app);
@@ -79,7 +81,7 @@ fn sidebar_clicking_tab_produces_tab_selected_message() -> Result<(), Error> {
             .push(TabId::Home, TabLabel::Text("Home".to_string()))
             .push(TabId::Settings, TabLabel::Text("Settings".to_string()))
             .push(TabId::Profile, TabLabel::Text("Profile".to_string()))
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -113,7 +115,7 @@ fn sidebar_can_find_different_tab_label_types() -> Result<(), Error> {
                 TabId::Profile,
                 TabLabel::IconText('P', "Profile".to_string()),
             )
-            .into()
+            .boxed()
     });
 
     let ui = simulator(&app);
@@ -147,7 +149,7 @@ fn sidebar_with_close_callback_displays_close_icon() -> Result<(), Error> {
             .push(TabId::Home, TabLabel::Text("Home".to_string()))
             .push(TabId::Settings, TabLabel::Text("Settings".to_string()))
             .on_close(Message::TabClosed)
-            .into()
+            .boxed()
     });
 
     let ui = simulator(&app);
@@ -177,7 +179,7 @@ fn sidebar_clicking_close_icon_produces_tab_closed_message() -> Result<(), Error
             .push(TabId::Home, TabLabel::Text("Home".to_string()))
             .push(TabId::Settings, TabLabel::Text("Settings".to_string()))
             .on_close(Message::TabClosed)
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -212,7 +214,7 @@ fn sidebar_with_close_exposes_elements_through_operate() -> Result<(), Error> {
             .push(TabId::Home, TabLabel::Text("Home".to_string()))
             .push(TabId::Settings, TabLabel::Text("Settings".to_string()))
             .on_close(Message::TabClosed)
-            .into()
+            .boxed()
     });
 
     let ui = simulator(&app);
@@ -254,7 +256,7 @@ fn sidebar_with_content_displays_tabs_and_content() -> Result<(), Error> {
                 Text::new("Profile Content"),
             )
             .set_active_tab(&TabId::Home)
-            .into()
+            .boxed()
     });
 
     let ui = simulator(&app);
@@ -294,7 +296,7 @@ fn sidebar_with_content_clicking_tab_shows_new_content() -> Result<(), Error> {
                 Text::new("Settings Content"),
             )
             .set_active_tab(&TabId::Home)
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -335,7 +337,7 @@ fn sidebar_with_content_start_position() -> Result<(), Error> {
             )
             .sidebar_position(SidebarPosition::Start)
             .set_active_tab(&TabId::Home)
-            .into()
+            .boxed()
     });
 
     let ui = simulator(&app);
@@ -369,7 +371,7 @@ fn sidebar_with_content_end_position() -> Result<(), Error> {
             )
             .sidebar_position(SidebarPosition::End)
             .set_active_tab(&TabId::Home)
-            .into()
+            .boxed()
     });
 
     let ui = simulator(&app);
@@ -407,7 +409,7 @@ fn sidebar_with_content_multiple_tab_clicks() -> Result<(), Error> {
                 Text::new("Profile Content"),
             )
             .set_active_tab(&TabId::Home)
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);

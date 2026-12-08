@@ -19,18 +19,17 @@ rust-version = "1.92"
 [features]
 default = []
 
-date_picker = ["chrono"]
+date_picker = ["chrono", "custom_layout"]
 color_picker = ["iced_widget/canvas"]
 time_picker = ["chrono", "iced_widget/canvas"]
-wrap = []
 number_input = ["num-format", "num-traits"]
-menu = []
+menu = ["custom_layout"]
 quad = []
 spinner = []
 context_menu = []
 slide_bar = ["num-traits"]
 drop_down = []
-sidebar = []
+sidebar = ["custom_layout"]
 custom_layout = []
 debug_log = ["log"]
 
@@ -40,7 +39,6 @@ full = [
   "color_picker",
   "time_picker",
   "slide_bar",
-  "wrap",
   "quad",
   "context_menu",
   "spinner",
@@ -54,7 +52,7 @@ full = [
 iced_aw = { path = "./" }
 getrandom = { version = "0.4.2", features = ["wasm_js"] }
 rand = "0.10.1"
-env_logger = "0.11.10"                                        # For wrap example
+env_logger = "0.11.10" # For menu example
 iced_test = "0.15.0-dev" # for UI testing
 
 [dev-dependencies.iced]
@@ -66,12 +64,8 @@ iced_core = { version = "0.15.0-dev" }
 iced_widget = { version = "0.15.0-dev" }
 
 chrono = { version = "0.4.44", optional = true, features = ["wasmbind"] }
-iced_fonts = { version = "0.3.0", features = [
-  "advanced_text",
-]}
 num-format = { version = "0.4.4", optional = true }
 num-traits = { version = "0.2.19", optional = true }
-web-time = "1.1.0"
 log = {version = "0.4", optional=true}
 
 [patch.crates-io]
@@ -94,6 +88,10 @@ name = "drop_down_test"
 required-features = ["drop_down"]
 
 [[example]]
+name = "dropdown_pos"
+required-features = ["drop_down"]
+
+[[example]]
 name = "color_picker"
 required-features = ["color_picker", "iced/smol"]
 
@@ -103,7 +101,7 @@ required-features = ["date_picker"]
 
 [[example]]
 name = "menu"
-required-features = ["menu"]
+required-features = ["menu", "quad"]
 
 [[example]]
 name = "menu_test"
@@ -134,12 +132,11 @@ name = "widget_id_return"
 required-features = ["number_input"]
 
 [[example]]
-name = "wrap"
-required-features = ["wrap", "number_input"]
-
-[[example]]
 name = "custom_layout"
 required-features = ["custom_layout"]
+
+[[example]]
+name = "color_palette"
 
 [lib]
 crate-type = ["rlib"]

@@ -10,6 +10,9 @@
 // the calendar grid (background, border, day colors) but NOT the internal
 // buttons (OK, Cancel, navigation arrows).
 
+#[path = "shared/screenshot.rs"]
+mod screenshot;
+use iced::Widget;
 use iced::{
     Alignment, Color, Element, Length,
     widget::{Button, Column, Container, Row, Text},
@@ -18,14 +21,21 @@ use iced_aw::ICED_AW_FONT_BYTES;
 use iced_aw::{date_picker::Date, helpers::date_picker};
 
 fn main() -> iced::Result {
-    iced::application(
+    let application = iced::application(
         DatePickerExample::default,
         DatePickerExample::update,
         DatePickerExample::view,
     )
-    .font(ICED_AW_FONT_BYTES)
-    .window_size((1200.0, 600.0))
-    .run()
+    .fonts([ICED_AW_FONT_BYTES])
+    .window_size((1200.0, 600.0));
+
+    screenshot::run(
+        application,
+        &[
+            screenshot::Step::Click("Default Style"),
+            screenshot::Step::Click("Fuchsia Style"),
+        ],
+    )
 }
 
 #[derive(Clone, Debug)]
@@ -60,7 +70,7 @@ const FUCHSIA: Color = Color {
 /// Custom date picker style with a fuchsia accent theme
 fn fuchsia_style(
     _theme: &iced::Theme,
-    status: iced_aw::style::Status,
+    status: iced_aw::style::date_picker::Status,
 ) -> iced_aw::date_picker::Style {
     let fuchsia_dim = Color {
         r: FUCHSIA.r * 0.5,
@@ -91,12 +101,12 @@ fn fuchsia_style(
     };
 
     match status {
-        iced_aw::style::Status::Selected => iced_aw::date_picker::Style {
+        iced_aw::style::date_picker::Status::Selected => iced_aw::date_picker::Style {
             day_background: FUCHSIA.into(),
             text_color: Color::WHITE,
             ..base
         },
-        iced_aw::style::Status::Hovered => iced_aw::date_picker::Style {
+        iced_aw::style::date_picker::Status::Hovered => iced_aw::date_picker::Style {
             day_background: Color {
                 r: FUCHSIA.r * 0.7,
                 g: FUCHSIA.g * 0.7,
@@ -109,7 +119,7 @@ fn fuchsia_style(
             button_text_color: Color::WHITE,
             ..base
         },
-        iced_aw::style::Status::Focused => iced_aw::date_picker::Style {
+        iced_aw::style::date_picker::Status::Focused => iced_aw::date_picker::Style {
             border_color: Color {
                 r: FUCHSIA.r,
                 g: FUCHSIA.g,
@@ -157,9 +167,9 @@ impl DatePickerExample {
         let col1 = Column::new()
             .align_x(Alignment::Center)
             .spacing(10)
-            .push(Text::new("Default Theme"))
-            .push(picker1)
-            .push(Text::new(format!("Date: {}", self.date1)));
+            .push(Widget::boxed(Text::new("Default Theme")))
+            .push(Widget::boxed(picker1))
+            .push(Widget::boxed(Text::new(format!("Date: {}", self.date1))));
 
         // Right: fuchsia accent style
         let picker2 = date_picker(
@@ -174,9 +184,9 @@ impl DatePickerExample {
         let col2 = Column::new()
             .align_x(Alignment::Center)
             .spacing(10)
-            .push(Text::new("Custom Fuchsia Theme"))
-            .push(picker2)
-            .push(Text::new(format!("Date: {}", self.date2)));
+            .push(Widget::boxed(Text::new("Custom Fuchsia Theme")))
+            .push(Widget::boxed(picker2))
+            .push(Widget::boxed(Text::new(format!("Date: {}", self.date2))));
 
         let left = Container::new(col1)
             .center_x(Length::Fill)
@@ -187,10 +197,10 @@ impl DatePickerExample {
             .center_y(Length::Fill);
 
         Row::new()
-            .push(left)
-            .push(right)
+            .push(Widget::boxed(left))
+            .push(Widget::boxed(right))
             .width(Length::Fill)
             .height(Length::Fill)
-            .into()
+            .boxed()
     }
 }

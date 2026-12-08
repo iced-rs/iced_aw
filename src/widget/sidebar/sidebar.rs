@@ -6,32 +6,27 @@
 //!
 //! [`SidebarWithContent`] is a single widget containing both the sidebar and content area,
 //! and it manages the displaying of the content.
+//!
+//! The [`Sidebar`] is an iced [`Component`]: a column of stock tab
+//! [`button`](fn@iced_widget::button)s, whose presses it turns into the messages of the application.
 
-use super::column::FlushColumn;
 use crate::{
     ICED_AW_FONT, iced_aw_font,
-    style::{
-        Status, StyleFn,
-        sidebar::{self, Catalog, Style},
+    style::sidebar::{Catalog, Status, Style, StyleFn},
+    widget::{
+        CustomLayout,
+        component::{Instance, forward_widget},
     },
 };
 use iced_core::{
-    Alignment, Background, Border, Color, Element, Event, Font, Layout, Length, Padding, Pixels,
-    Point, Rectangle, Shadow, Shell, Size, Vector, Widget,
-    alignment::{self, Vertical},
-    layout::{Limits, Node},
-    mouse::{self, Cursor},
-    overlay, renderer, touch,
-    widget::{
-        Operation, Tree,
-        tree::{State, Tag},
-    },
+    Alignment, Border, Color, Element, Font, Length, Padding, Pixels, Size, Vector, Widget,
+    alignment, layout::Limits, renderer, text::Shaping,
 };
 use iced_widget::{
-    Row, Text,
-    text::{self, LineHeight, Wrapping},
+    Component, Row, Text, button, container, row, space,
+    text::{self, LineHeight},
 };
-use std::marker::PhantomData;
+use std::{cell::Cell, rc::Rc};
 
 /// The default icon size.
 const DEFAULT_ICON_SIZE: f32 = 16.0;
@@ -105,57 +100,75 @@ pub enum Position {
 #[allow(missing_debug_implementations)]
 pub struct Sidebar<'a, Message, TabId, Theme = iced_widget::Theme, Renderer = iced_widget::Renderer>
 where
-    Renderer: renderer::Renderer + iced_core::text::Renderer,
     Theme: Catalog,
-    TabId: Eq + Clone,
 {
-    /// The index of the currently active tab.
+    /// The [`Component`] that makes up the [`Sidebar`].
+    instance: Instance<'a, Tabs<'a, Message, TabId, Theme>, Message, Theme, Renderer>,
+}
+
+/// The [`Component`] behind a [`Sidebar`].
+struct Tabs<'a, Message, TabId, Theme>
+where
+    Theme: Catalog,
+{
+    /// The index of the active tab.
     active_tab: usize,
-    /// The vector containing the labels of the tabs.
+    /// The labels of the tabs.
     tab_labels: Vec<TabLabel>,
-    /// The vector containing the indices of the tabs.
+    /// The ids of the tabs.
     tab_indices: Vec<TabId>,
-    /// The alignment of the tabs.
+    /// How the labels are aligned in their tabs.
     align_tabs: Alignment,
-    /// The function that produces the message when a tab is selected.
+    /// Produces the message for a selected tab.
     on_select: Box<dyn Fn(TabId) -> Message>,
-    /// The function that produces the message when the close icon was pressed.
+    /// Produces the message for a closed tab.
     on_close: Option<Box<dyn Fn(TabId) -> Message>>,
     /// The width of the [`Sidebar`].
     width: Length,
     /// The height of the [`Sidebar`].
     height: Length,
-    /// The height of the tabs of the [`Sidebar`].
+    /// The height of each tab.
     tab_height: Length,
-    /// The icon size.
+    /// The size of the icons.
     icon_size: f32,
-    /// The text size.
+    /// The size of the text.
     text_size: f32,
-    // The size of the close icon.
+    /// The size of the close icon.
     close_size: f32,
-    /// The padding of the tabs of the [`Sidebar`].
+    /// The padding of each tab.
     padding: Padding,
-    /// The spacing of the tabs of the [`Sidebar`].
+    /// The space between the tabs.
     spacing: Pixels,
-    /// The optional icon font of the [`Sidebar`].
+    /// The font of the icons.
     font: Option<Font>,
-    /// The optional text font of the [`Sidebar`].
+    /// The font of the text.
     text_font: Option<Font>,
-    /// The style of the [`Sidebar`].
-    class: <Theme as Catalog>::Class<'a>,
-    /// Where the icon is placed relative to text
+    /// The style class, shared with the style functions.
+    class: Rc<<Theme as Catalog>::Class<'a>>,
+    /// Where the icon is placed next to the text.
     position: Position,
-    /// Where to place the close icon on the tab
+    /// Where the close icon is placed.
     close_position: Position,
-    #[allow(clippy::missing_docs_in_private_items)]
-    _renderer: PhantomData<Renderer>,
+}
+
+/// A press on a tab of a [`Sidebar`].
+#[derive(Debug, Clone, Copy)]
+enum Press {
+    /// The tab with this index was selected.
+    Select(usize),
+    /// The close icon of the tab with this index was pressed.
+    Close(usize),
 }
 
 impl<'a, Message, TabId, Theme, Renderer> Sidebar<'a, Message, TabId, Theme, Renderer>
 where
-    Renderer: renderer::Renderer + iced_core::text::Renderer<Font = iced_core::Font>,
-    Theme: Catalog,
-    TabId: Eq + Clone,
+    Message: 'a,
+    Renderer: 'a + renderer::Renderer + iced_core::text::Renderer,
+    Theme: 'a + Catalog + text::Catalog + button::Catalog + container::Catalog,
+    <Theme as text::Catalog>::Class<'a>: From<text::StyleFn<'a, Theme>>,
+    <Theme as button::Catalog>::Class<'a>: From<button::StyleFn<'a, Theme>>,
+    <Theme as container::Catalog>::Class<'a>: From<container::StyleFn<'a, Theme>>,
+    TabId: 'a + Eq + Clone,
 {
     /// Creates a new [`Sidebar`] with the index of the selected tab and a specified
     /// message which will be send when a tab is selected by the user.
@@ -183,33 +196,55 @@ where
         F: 'static + Fn(TabId) -> Message,
     {
         Self {
-            active_tab: 0,
-            tab_indices: tab_labels.iter().map(|(id, _)| id.clone()).collect(),
-            tab_labels: tab_labels.into_iter().map(|(_, label)| label).collect(),
-            align_tabs: Alignment::Start,
-            on_select: Box::new(on_select),
-            on_close: None,
-            width: Length::Shrink,
-            height: Length::Fill,
-            tab_height: Length::Shrink,
-            icon_size: DEFAULT_ICON_SIZE,
-            text_size: DEFAULT_TEXT_SIZE,
-            close_size: DEFAULT_CLOSE_SIZE,
-            padding: DEFAULT_PADDING,
-            spacing: DEFAULT_SPACING,
-            font: None,
-            text_font: None,
-            class: <Theme as Catalog>::default(),
-            position: Position::Start,
-            close_position: Position::End,
-            _renderer: PhantomData,
+            instance: Instance::new(Tabs {
+                active_tab: 0,
+                tab_indices: tab_labels.iter().map(|(id, _)| id.clone()).collect(),
+                tab_labels: tab_labels.into_iter().map(|(_, label)| label).collect(),
+                align_tabs: Alignment::Start,
+                on_select: Box::new(on_select),
+                on_close: None,
+                width: Length::Fit,
+                height: Length::Fill,
+                tab_height: Length::Fit,
+                icon_size: DEFAULT_ICON_SIZE,
+                text_size: DEFAULT_TEXT_SIZE,
+                close_size: DEFAULT_CLOSE_SIZE,
+                padding: DEFAULT_PADDING,
+                spacing: DEFAULT_SPACING,
+                font: None,
+                text_font: None,
+                class: Rc::new(<Theme as Catalog>::default()),
+                position: Position::Start,
+                close_position: Position::End,
+            }),
         }
+    }
+}
+
+impl<'a, Message, TabId, Theme, Renderer> Sidebar<'a, Message, TabId, Theme, Renderer>
+where
+    Theme: Catalog,
+    TabId: Eq + Clone,
+{
+    /// The [`Component`] behind the [`Sidebar`].
+    fn tabs(&mut self) -> &mut Tabs<'a, Message, TabId, Theme> {
+        self.instance.component_mut()
+    }
+
+    /// Reads the [`Component`] behind the [`Sidebar`].
+    fn read<T>(&self, read: impl FnOnce(&Tabs<'a, Message, TabId, Theme>) -> T) -> T {
+        read(
+            &self
+                .instance
+                .component()
+                .expect("a sidebar can't be read after it is shown"),
+        )
     }
 
     /// Sets the alignment of the tabs for the [`Sidebar`].
     #[must_use]
     pub fn align_tabs(mut self, align: Alignment) -> Self {
-        self.align_tabs = align;
+        self.tabs().align_tabs = align;
         self
     }
 
@@ -217,38 +252,38 @@ where
     /// [`TabLabel`]s of the [`Sidebar`].
     #[must_use]
     pub fn close_size(mut self, close_size: f32) -> Self {
-        self.close_size = close_size;
+        self.tabs().close_size = close_size;
         self
     }
 
     /// Gets the id of the currently active tab on the [`Sidebar`].
     #[must_use]
-    pub fn get_active_tab_id(&self) -> Option<&TabId> {
-        self.tab_indices.get(self.active_tab)
+    pub fn get_active_tab_id(&self) -> Option<TabId> {
+        self.read(|tabs| tabs.tab_indices.get(tabs.active_tab).cloned())
     }
 
     /// Gets the index of the currently active tab on the [`Sidebar`].
     #[must_use]
     pub fn get_active_tab_idx(&self) -> usize {
-        self.active_tab
+        self.read(|tabs| tabs.active_tab)
     }
 
     /// Gets the width of the [`Sidebar`].
     #[must_use]
     pub fn get_height(&self) -> Length {
-        self.height
+        self.read(|tabs| tabs.height)
     }
 
     /// Gets the width of the [`Sidebar`].
     #[must_use]
     pub fn get_width(&self) -> Length {
-        self.width
+        self.read(|tabs| tabs.width)
     }
 
     /// Sets the height of the [`Sidebar`].
     #[must_use]
     pub fn height(mut self, height: impl Into<Length>) -> Self {
-        self.height = height.into();
+        self.tabs().height = height.into();
         self
     }
 
@@ -256,14 +291,14 @@ where
     /// [`TabLabel`]s of the [`Sidebar`].
     #[must_use]
     pub fn icon_font(mut self, font: Font) -> Self {
-        self.font = Some(font);
+        self.tabs().font = Some(font);
         self
     }
 
     /// Sets the icon size of the [`TabLabel`]s of the [`Sidebar`].
     #[must_use]
     pub fn icon_size(mut self, icon_size: f32) -> Self {
-        self.icon_size = icon_size;
+        self.tabs().icon_size = icon_size;
         self
     }
 
@@ -276,35 +311,36 @@ where
     where
         F: 'static + Fn(TabId) -> Message,
     {
-        self.on_close = Some(Box::new(on_close));
+        self.tabs().on_close = Some(Box::new(on_close));
         self
     }
 
     /// Sets the padding of the tabs of the [`Sidebar`].
     #[must_use]
     pub fn padding(mut self, padding: impl Into<Padding>) -> Self {
-        self.padding = padding.into();
+        self.tabs().padding = padding.into();
         self
     }
 
     /// Pushes a [`TabLabel`] to the [`Sidebar`].
     #[must_use]
     pub fn push(mut self, id: TabId, tab_label: TabLabel) -> Self {
-        self.tab_labels.push(tab_label);
-        self.tab_indices.push(id);
+        let tabs = self.tabs();
+        tabs.tab_labels.push(tab_label);
+        tabs.tab_indices.push(id);
         self
     }
 
     /// Gets the amount of tabs on the [`Sidebar`].
     #[must_use]
     pub fn size(&self) -> usize {
-        self.tab_indices.len()
+        self.read(|tabs| tabs.tab_indices.len())
     }
 
     /// Sets the spacing between the tabs of the [`Sidebar`].
     #[must_use]
     pub fn spacing(mut self, spacing: impl Into<Pixels>) -> Self {
-        self.spacing = spacing.into();
+        self.tabs().spacing = spacing.into();
         self
     }
 
@@ -312,47 +348,48 @@ where
     /// [`TabLabel`]s of the [`Sidebar`].
     #[must_use]
     pub fn text_font(mut self, text_font: Font) -> Self {
-        self.text_font = Some(text_font);
+        self.tabs().text_font = Some(text_font);
         self
     }
 
     /// Sets the text size of the [`TabLabel`]s of the [`Sidebar`].
     #[must_use]
     pub fn text_size(mut self, text_size: f32) -> Self {
-        self.text_size = text_size;
+        self.tabs().text_size = text_size;
         self
     }
 
     /// Sets the height of a tab on the [`Sidebar`].
     #[must_use]
     pub fn tab_height(mut self, height: Length) -> Self {
-        self.tab_height = height;
+        self.tabs().tab_height = height;
         self
     }
 
     /// Sets up the active tab on the [`Sidebar`].
     #[must_use]
     pub fn set_active_tab(mut self, active_tab: &TabId) -> Self {
-        self.active_tab = self
+        let tabs = self.tabs();
+        tabs.active_tab = tabs
             .tab_indices
             .iter()
             .position(|id| id == active_tab)
-            .map_or(0, |a| a);
+            .unwrap_or(0);
         self
     }
 
-    #[must_use]
     /// Sets the [`Position`] of the close icon on the tab.
     /// Only used when [`Sidebar::on_close()`] is used.
+    #[must_use]
     pub fn set_close_position(mut self, position: Position) -> Self {
-        self.close_position = position;
+        self.tabs().close_position = position;
         self
     }
 
-    #[must_use]
     /// Sets the [`Position`] of the Icon next to Text. Only used in [`TabLabel::IconText`].
+    #[must_use]
     pub fn set_position(mut self, position: Position) -> Self {
-        self.position = position;
+        self.tabs().position = position;
         self
     }
 
@@ -360,722 +397,305 @@ where
     #[must_use]
     pub fn style(mut self, style: impl Fn(&Theme, Status) -> Style + 'a) -> Self
     where
-        <Theme as Catalog>::Class<'a>: From<StyleFn<'a, Theme, Style>>,
+        <Theme as Catalog>::Class<'a>: From<StyleFn<'a, Theme>>,
     {
-        self.class = (Box::new(style) as StyleFn<'a, Theme, Style>).into();
+        self.tabs().class = Rc::new((Box::new(style) as StyleFn<'a, Theme>).into());
         self
     }
 
     /// Sets the class of the input of the [`Sidebar`].
     #[must_use]
     pub fn class(mut self, class: impl Into<<Theme as Catalog>::Class<'a>>) -> Self {
-        self.class = class.into();
+        self.tabs().class = Rc::new(class.into());
         self
     }
 
     /// Sets the width of the [`Sidebar`].
     #[must_use]
     pub fn width(mut self, width: impl Into<Length>) -> Self {
-        self.width = width.into();
+        self.tabs().width = width.into();
         self
     }
 }
 
-impl<Message, TabId, Theme, Renderer> Widget<Message, Theme, Renderer>
-    for Sidebar<'_, Message, TabId, Theme, Renderer>
+forward_widget!(
+    impl['a, Message, TabId, Theme, Renderer] Sidebar<'a, Message, TabId, Theme, Renderer>
+        => <Message, Theme, Renderer>
+    where [Theme: Catalog]
+);
+
+/// Picks the color of a tab's icon when it is drawn.
+type IconColor<'a, Theme> = Box<dyn Fn(&Theme) -> Color + 'a>;
+
+/// Builds the label part of a tab: its icon, its text, or both.
+///
+/// `icon_color` picks the icon's color at draw time; without it the icon uses the
+/// surrounding text color.
+fn tab_label_element<'a, Message, Theme, Renderer>(
+    tab_label: TabLabel,
+    position: Position,
+    (icon_font, icon_size): (Font, f32),
+    (text_font, text_size): (Font, f32),
+    icon_color: Option<IconColor<'a, Theme>>,
+) -> Element<'a, Message, Theme, Renderer>
 where
-    Renderer: renderer::Renderer + iced_core::text::Renderer<Font = iced_core::Font>,
-    Theme: Catalog + text::Catalog,
-    TabId: Eq + Clone,
+    Message: 'a,
+    Renderer: 'a + iced_core::text::Renderer,
+    Theme: 'a + text::Catalog + container::Catalog,
+    <Theme as text::Catalog>::Class<'a>: From<text::StyleFn<'a, Theme>>,
 {
-    fn size(&self) -> Size<Length> {
-        Size::new(self.width, self.height)
-    }
+    let icon = |icon: char, icon_color: Option<IconColor<'a, Theme>>| {
+        let icon = Text::new(icon.to_string())
+            .size(icon_size)
+            .font(icon_font)
+            .line_height(LineHeight::Relative(1.3))
+            .shaping(Shaping::Advanced)
+            .align_y(alignment::Vertical::Center);
 
-    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) -> Node {
-        fn layout_icon<Theme, Renderer>(
-            icon: &char,
-            size: f32,
-            font: Option<Font>,
-        ) -> Text<'_, Theme, Renderer>
-        where
-            Renderer: iced_core::text::Renderer,
-            Renderer::Font: From<Font>,
-            Theme: iced_widget::text::Catalog,
-        {
-            Text::<Theme, Renderer>::new(icon.to_string())
-                .size(size)
-                .font(font.unwrap_or_default())
-                .align_x(alignment::Horizontal::Center)
-                .align_y(alignment::Vertical::Center)
-                .shaping(iced_core::text::Shaping::Advanced)
-                .width(Length::Shrink)
+        match icon_color {
+            Some(color) => icon.style(move |theme: &Theme| text::Style {
+                color: Some(color(theme)),
+                ..text::Style::default()
+            }),
+            None => icon,
         }
+    };
 
-        fn layout_text<Theme, Renderer>(
-            text: &str,
-            size: f32,
-            font: Option<Font>,
-        ) -> Text<'_, Theme, Renderer>
-        where
-            Renderer: iced_core::text::Renderer,
-            Renderer::Font: From<Font>,
-            Theme: iced_widget::text::Catalog,
-        {
-            Text::<Theme, Renderer>::new(text)
-                .size(size)
-                .font(font.unwrap_or_default())
-                .align_x(alignment::Horizontal::Center)
-                .align_y(alignment::Vertical::Center)
-                .shaping(text::Shaping::Advanced)
-                .width(Length::Shrink)
+    let label_text = |label: String| {
+        Text::new(label)
+            .size(text_size)
+            .font(text_font)
+            .line_height(LineHeight::Relative(1.3))
+            .shaping(Shaping::Advanced)
+            .align_y(alignment::Vertical::Center)
+    };
+
+    match tab_label {
+        TabLabel::Icon(c) => icon(c, icon_color)._boxed(),
+        TabLabel::Text(label) => container(label_text(label)).padding(5.0)._boxed(),
+        TabLabel::IconText(c, label) => match position {
+            Position::Start => row![icon(c, icon_color), label_text(label)],
+            Position::End => row![label_text(label), icon(c, icon_color)],
         }
-
-        let column = self
-            .tab_labels
-            .iter()
-            .fold(
-                FlushColumn::<Message, Theme, Renderer>::new(),
-                |column, tab_label| {
-                    let label = match tab_label {
-                        TabLabel::Icon(icon) => Row::new()
-                            .align_y(Alignment::Center)
-                            .push(layout_icon(icon, self.icon_size + 1.0, self.font)),
-                        TabLabel::Text(text) => Row::new()
-                            .padding(5.0)
-                            .align_y(Alignment::Center)
-                            .push(layout_text(text, self.text_size + 1.0, self.text_font)),
-                        TabLabel::IconText(icon, text) => {
-                            let mut row = Row::new().align_y(Alignment::Center);
-                            match self.position {
-                                Position::Start => {
-                                    row = row
-                                        .push(layout_icon(icon, self.icon_size + 1.0, self.font))
-                                        .push(layout_text(
-                                            text,
-                                            self.text_size + 1.0,
-                                            self.text_font,
-                                        ));
-                                }
-                                Position::End => {
-                                    row = row
-                                        .push(layout_text(
-                                            text,
-                                            self.text_size + 1.0,
-                                            self.text_font,
-                                        ))
-                                        .push(layout_icon(icon, self.icon_size + 1.0, self.font));
-                                }
-                            }
-                            row
-                        }
-                    };
-                    let mut tab = Row::new();
-                    if self.on_close.is_some() {
-                        let close = Row::new()
-                            .width(Length::Fixed(self.close_size * 1.3 + 1.0))
-                            .height(Length::Fixed(self.close_size * 1.3 + 1.0))
-                            .align_y(Alignment::Center);
-                        match self.close_position {
-                            Position::Start => tab = tab.push(close).push(label),
-                            Position::End => tab = tab.push(label).push(close),
-                        }
-                    } else {
-                        tab = tab.push(label);
-                    }
-                    tab = tab
-                        .align_y(Alignment::Center)
-                        .padding(self.padding)
-                        .height(self.tab_height)
-                        .width(self.width);
-                    column.push(tab)
-                },
-            )
-            .width(self.width)
-            .height(self.height)
-            .spacing(self.spacing)
-            .align_x(self.align_tabs);
-        let mut element: Element<Message, Theme, Renderer> = Element::new(column);
-        let tab_tree = if let Some(child_tree) = tree.children.get_mut(0) {
-            child_tree.diff(element.as_widget_mut());
-            child_tree
-        } else {
-            let mut child_tree = Tree::new(element.as_widget());
-            element.as_widget_mut().diff(&mut child_tree);
-            tree.children.insert(0, child_tree);
-            &mut tree.children[0]
-        };
-        element
-            .as_widget_mut()
-            .layout(tab_tree, renderer, &limits.loose())
-    }
-
-    fn update(
-        &mut self,
-        _state: &mut Tree,
-        event: &Event,
-        layout: Layout<'_>,
-        cursor: Cursor,
-        _renderer: &Renderer,
-        shell: &mut Shell<'_, Message>,
-        _viewport: &Rectangle,
-    ) {
-        if matches!(
-            event,
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-                | Event::Touch(touch::Event::FingerPressed { .. })
-        ) && cursor
-            .position()
-            .is_some_and(|pos| layout.bounds().contains(pos))
-        {
-            let tabs_map: Vec<bool> = layout
-                .children()
-                .map(|layout| {
-                    cursor
-                        .position()
-                        .is_some_and(|pos| layout.bounds().contains(pos))
-                })
-                .collect();
-
-            if let Some(new_selected) = tabs_map.iter().position(|b| *b) {
-                shell.publish(
-                    self.on_close
-                        .as_ref()
-                        .filter(|_on_close| {
-                            let tab_layout = layout.children().nth(new_selected).expect(
-                                "widget: Layout should have a tab layout at the selected index",
-                            );
-                            let cross_layout = tab_layout
-                                .children()
-                                .nth(1)
-                                .expect("widget: Layout should have a close layout");
-
-                            cursor
-                                .position()
-                                .is_some_and(|pos| cross_layout.bounds().contains(pos))
-                        })
-                        .map_or_else(
-                            || (self.on_select)(self.tab_indices[new_selected].clone()),
-                            |on_close| (on_close)(self.tab_indices[new_selected].clone()),
-                        ),
-                );
-                shell.capture_event();
-            }
-        }
-    }
-
-    fn mouse_interaction(
-        &self,
-        _state: &Tree,
-        layout: Layout<'_>,
-        cursor: Cursor,
-        _viewport: &Rectangle,
-        _renderer: &Renderer,
-    ) -> mouse::Interaction {
-        let children = layout.children();
-        let mut mouse_interaction = mouse::Interaction::default();
-        for layout in children {
-            let is_mouse_over = cursor
-                .position()
-                .is_some_and(|pos| layout.bounds().contains(pos));
-            let new_mouse_interaction = if is_mouse_over {
-                mouse::Interaction::Pointer
-            } else {
-                mouse::Interaction::default()
-            };
-            if new_mouse_interaction > mouse_interaction {
-                mouse_interaction = new_mouse_interaction;
-            }
-        }
-        mouse_interaction
-    }
-
-    fn draw(
-        &self,
-        _state: &Tree,
-        renderer: &mut Renderer,
-        theme: &Theme,
-        _style: &renderer::Style,
-        layout: Layout<'_>,
-        cursor: Cursor,
-        viewport: &Rectangle,
-    ) {
-        let bounds = layout.bounds();
-        let children = layout.children();
-        let is_mouse_over = cursor.position().is_some_and(|pos| bounds.contains(pos));
-        let style_sheet = if is_mouse_over {
-            sidebar::Catalog::style(theme, &self.class, Status::Hovered)
-        } else {
-            sidebar::Catalog::style(theme, &self.class, Status::Disabled)
-        };
-        if bounds.intersects(viewport) {
-            renderer.fill_quad(
-                renderer::Quad {
-                    bounds,
-                    border: Border {
-                        radius: (0.0).into(),
-                        width: style_sheet.border_width,
-                        color: style_sheet.border_color.unwrap_or(Color::TRANSPARENT),
-                    },
-                    shadow: Shadow::default(),
-                    ..Default::default()
-                },
-                style_sheet
-                    .background
-                    .unwrap_or_else(|| Color::TRANSPARENT.into()),
-            );
-        }
-        for ((i, tab), layout) in self.tab_labels.iter().enumerate().zip(children) {
-            draw_tab(
-                renderer,
-                tab,
-                layout,
-                self.position,
-                theme,
-                &self.class,
-                i == self.get_active_tab_idx(),
-                cursor,
-                (self.font.unwrap_or(ICED_AW_FONT), self.icon_size),
-                (self.text_font.unwrap_or_default(), self.text_size),
-                self.close_size,
-                viewport,
-                self.on_close.is_some(),
-                &self.close_position,
-            );
-        }
-    }
-
-    fn operate(
-        &mut self,
-        tree: &mut Tree,
-        layout: Layout<'_>,
-        renderer: &Renderer,
-        operation: &mut dyn Operation<()>,
-    ) {
-        // Recreate the column element structure to expose tab labels for testing
-        fn layout_icon<Theme, Renderer>(
-            icon: &char,
-            size: f32,
-            font: Option<Font>,
-        ) -> Text<'_, Theme, Renderer>
-        where
-            Renderer: iced_core::text::Renderer,
-            Renderer::Font: From<Font>,
-            Theme: iced_widget::text::Catalog,
-        {
-            Text::<Theme, Renderer>::new(icon.to_string())
-                .size(size)
-                .font(font.unwrap_or_default())
-                .align_x(alignment::Horizontal::Center)
-                .align_y(alignment::Vertical::Center)
-                .shaping(iced_core::text::Shaping::Advanced)
-                .width(Length::Shrink)
-        }
-
-        fn layout_text<Theme, Renderer>(
-            text: &str,
-            size: f32,
-            font: Option<Font>,
-        ) -> Text<'_, Theme, Renderer>
-        where
-            Renderer: iced_core::text::Renderer,
-            Renderer::Font: From<Font>,
-            Theme: iced_widget::text::Catalog,
-        {
-            Text::<Theme, Renderer>::new(text)
-                .size(size)
-                .font(font.unwrap_or_default())
-                .align_x(alignment::Horizontal::Center)
-                .align_y(alignment::Vertical::Center)
-                .shaping(text::Shaping::Advanced)
-                .width(Length::Shrink)
-        }
-
-        // Get the close icon content once before the fold
-        let close_icon_data = if self.on_close.is_some() {
-            let (close_content, close_font, _close_shaping) = iced_aw_font::advanced_text::cancel();
-            Some((close_content, close_font))
-        } else {
-            None
-        };
-
-        let column = self
-            .tab_labels
-            .iter()
-            .fold(
-                FlushColumn::<Message, Theme, Renderer>::new(),
-                |column, tab_label| {
-                    let label = match tab_label {
-                        TabLabel::Icon(icon) => Row::new()
-                            .align_y(Alignment::Center)
-                            .push(layout_icon(icon, self.icon_size + 1.0, self.font)),
-                        TabLabel::Text(text) => Row::new()
-                            .padding(5.0)
-                            .align_y(Alignment::Center)
-                            .push(layout_text(text, self.text_size + 1.0, self.text_font)),
-                        TabLabel::IconText(icon, text) => {
-                            let mut row = Row::new().align_y(Alignment::Center);
-                            match self.position {
-                                Position::Start => {
-                                    row = row
-                                        .push(layout_icon(icon, self.icon_size + 1.0, self.font))
-                                        .push(layout_text(
-                                            text,
-                                            self.text_size + 1.0,
-                                            self.text_font,
-                                        ));
-                                }
-                                Position::End => {
-                                    row = row
-                                        .push(layout_text(
-                                            text,
-                                            self.text_size + 1.0,
-                                            self.text_font,
-                                        ))
-                                        .push(layout_icon(icon, self.icon_size + 1.0, self.font));
-                                }
-                            }
-                            row
-                        }
-                    };
-                    let mut tab = Row::new();
-                    if let Some((ref close_content, close_font)) = close_icon_data {
-                        let close = Row::new()
-                            .width(Length::Fixed(self.close_size * 1.3 + 1.0))
-                            .height(Length::Fixed(self.close_size * 1.3 + 1.0))
-                            .align_y(Alignment::Center)
-                            .push(
-                                Text::<Theme, Renderer>::new(close_content.as_str())
-                                    .size(self.close_size + 1.0)
-                                    .font(close_font)
-                                    .align_x(alignment::Horizontal::Center)
-                                    .align_y(alignment::Vertical::Center)
-                                    .shaping(text::Shaping::Advanced)
-                                    .width(Length::Shrink),
-                            );
-                        match self.close_position {
-                            Position::Start => tab = tab.push(close).push(label),
-                            Position::End => tab = tab.push(label).push(close),
-                        }
-                    } else {
-                        tab = tab.push(label);
-                    }
-                    tab = tab
-                        .align_y(Alignment::Center)
-                        .padding(self.padding)
-                        .height(self.tab_height)
-                        .width(self.width);
-                    column.push(tab)
-                },
-            )
-            .width(self.width)
-            .height(self.height)
-            .spacing(self.spacing)
-            .align_x(self.align_tabs);
-
-        let mut element: Element<Message, Theme, Renderer> = Element::new(column);
-
-        // Get or create the tree for the column
-        let tab_tree = if let Some(child_tree) = tree.children.get_mut(0) {
-            child_tree.diff(element.as_widget_mut());
-            child_tree
-        } else {
-            let mut child_tree = Tree::new(element.as_widget());
-            element.as_widget_mut().diff(&mut child_tree);
-            tree.children.insert(0, child_tree);
-            &mut tree.children[0]
-        };
-
-        // Recursively operate on the column element to expose all tab labels
-        element
-            .as_widget_mut()
-            .operate(tab_tree, layout, renderer, operation);
+        .align_y(Alignment::Center)
+        ._boxed(),
     }
 }
 
-/// Draws a tab.
-#[allow(
-    clippy::borrowed_box,
-    clippy::too_many_lines,
-    clippy::too_many_arguments
-)]
-fn draw_tab<Theme, Renderer>(
-    renderer: &mut Renderer,
-    tab: &TabLabel,
-    layout: Layout<'_>,
-    position: Position,
-    theme: &Theme,
-    class: &<Theme as Catalog>::Class<'_>,
-    is_selected: bool,
-    cursor: Cursor,
-    icon_data: (Font, f32),
-    text_data: (Font, f32),
-    close_size: f32,
-    viewport: &Rectangle,
-    on_close: bool,
-    close_position: &Position,
-) where
-    Renderer: renderer::Renderer + iced_core::text::Renderer<Font = iced_core::Font>,
-    Theme: Catalog + text::Catalog,
+impl<'a, Message, TabId, Theme, Renderer> Component<'a, Message, Theme, Renderer>
+    for Tabs<'a, Message, TabId, Theme>
+where
+    Renderer: 'a + renderer::Renderer + iced_core::text::Renderer,
+    Theme: 'a + Catalog + text::Catalog + button::Catalog + container::Catalog,
+    <Theme as text::Catalog>::Class<'a>: From<text::StyleFn<'a, Theme>>,
+    <Theme as button::Catalog>::Class<'a>: From<button::StyleFn<'a, Theme>>,
+    <Theme as container::Catalog>::Class<'a>: From<container::StyleFn<'a, Theme>>,
+    TabId: Clone,
 {
-    fn icon_bound_rectangle(item: Option<Layout<'_>>) -> Rectangle {
-        item.expect("Graphics: Layout should have an icons layout for an IconText")
-            .bounds()
-    }
+    type State = ();
+    type Event = Press;
 
-    fn text_bound_rectangle(item: Option<Layout<'_>>) -> Rectangle {
-        item.expect("Graphics: Layout should have an texts layout for an IconText")
-            .bounds()
-    }
-
-    fn render_icon_text<Renderer>(
-        renderer: &mut Renderer,
-        tab: &TabLabel,
-        label_layout: Layout,
-        icon_data: (Font, f32),
-        text_data: (Font, f32),
-        style: &Style,
-        position: Position,
-    ) where
-        Renderer: renderer::Renderer + iced_core::text::Renderer<Font = iced_core::Font>,
-    {
-        let mut label_layout_children = label_layout.children();
-        match tab {
-            TabLabel::Icon(icon) => {
-                let icon_bounds = icon_bound_rectangle(label_layout_children.next());
-                renderer.fill_text(
-                    iced_core::text::Text {
-                        content: icon.to_string(),
-                        bounds: Size::new(icon_bounds.width, icon_bounds.height),
-                        size: Pixels(icon_data.1),
-                        font: icon_data.0,
-                        align_x: text::Alignment::Center,
-                        align_y: Vertical::Center,
-                        line_height: LineHeight::Relative(1.3),
-                        shaping: iced_core::text::Shaping::Advanced,
-                        wrapping: Wrapping::default(),
-                        ellipsis: text::Ellipsis::None,
-                        hint_factor: renderer.hint_factor(),
-                    },
-                    Point::new(icon_bounds.center_x(), icon_bounds.center_y()),
-                    style.icon_color,
-                    icon_bounds,
-                );
-            }
-            TabLabel::Text(text) => {
-                let text_bounds = text_bound_rectangle(label_layout_children.next());
-                renderer.fill_text(
-                    iced_core::text::Text {
-                        content: text.clone(),
-                        bounds: Size::new(text_bounds.width, text_bounds.height),
-                        size: Pixels(text_data.1),
-                        font: text_data.0,
-                        align_x: text::Alignment::Center,
-                        align_y: Vertical::Center,
-                        line_height: LineHeight::Relative(1.3),
-                        shaping: iced_core::text::Shaping::Advanced,
-                        wrapping: Wrapping::default(),
-                        ellipsis: text::Ellipsis::None,
-                        hint_factor: renderer.hint_factor(),
-                    },
-                    Point::new(text_bounds.center_x(), text_bounds.center_y()),
-                    style.text_color,
-                    text_bounds,
-                );
-            }
-            TabLabel::IconText(icon, text) => {
-                let icon_bounds: Rectangle;
-                let text_bounds: Rectangle;
-                match position {
-                    Position::Start => {
-                        icon_bounds = icon_bound_rectangle(label_layout_children.next());
-                        text_bounds = text_bound_rectangle(label_layout_children.next());
-                    }
-                    Position::End => {
-                        text_bounds = text_bound_rectangle(label_layout_children.next());
-                        icon_bounds = icon_bound_rectangle(label_layout_children.next());
-                    }
-                }
-                renderer.fill_text(
-                    iced_core::text::Text {
-                        content: icon.to_string(),
-                        bounds: Size::new(icon_bounds.width, icon_bounds.height),
-                        size: Pixels(icon_data.1),
-                        font: icon_data.0,
-                        align_x: text::Alignment::Center,
-                        align_y: Vertical::Center,
-                        line_height: LineHeight::Relative(1.3),
-                        shaping: iced_core::text::Shaping::Advanced,
-                        wrapping: Wrapping::default(),
-                        ellipsis: text::Ellipsis::None,
-                        hint_factor: renderer.hint_factor(),
-                    },
-                    Point::new(icon_bounds.center_x(), icon_bounds.center_y()),
-                    style.icon_color,
-                    icon_bounds,
-                );
-                renderer.fill_text(
-                    iced_core::text::Text {
-                        content: text.clone(),
-                        bounds: Size::new(text_bounds.width, text_bounds.height),
-                        size: Pixels(text_data.1),
-                        font: text_data.0,
-                        align_x: text::Alignment::Center,
-                        align_y: Vertical::Center,
-                        line_height: LineHeight::Relative(1.3),
-                        shaping: iced_core::text::Shaping::Advanced,
-                        wrapping: Wrapping::default(),
-                        ellipsis: text::Ellipsis::None,
-                        hint_factor: renderer.hint_factor(),
-                    },
-                    Point::new(text_bounds.center_x(), text_bounds.center_y()),
-                    style.text_color,
-                    text_bounds,
-                );
+    fn update(&self, _state: &mut (), press: Press, _renderer: &Renderer) -> Option<Message> {
+        match press {
+            Press::Select(index) => self.tab_indices.get(index).cloned().map(&self.on_select),
+            Press::Close(index) => {
+                let on_close = self.on_close.as_ref()?;
+                self.tab_indices.get(index).cloned().map(on_close)
             }
         }
     }
 
-    fn render_close<Renderer>(
-        renderer: &mut Renderer,
-        style: &Style,
-        cross_layout: Layout,
-        cursor: Cursor,
-        close_size: f32,
-        viewport: &Rectangle,
-    ) where
-        Renderer: renderer::Renderer + iced_core::text::Renderer<Font = iced_core::Font>,
-    {
-        let cross_bounds = cross_layout.bounds();
-        let is_mouse_over_cross = cursor.is_over(cross_bounds);
-        let (content, font, shaping) = iced_aw_font::advanced_text::cancel();
-        renderer.fill_text(
-            iced_core::text::Text {
-                content,
-                bounds: Size::new(cross_bounds.width, cross_bounds.height),
-                size: Pixels(close_size + if is_mouse_over_cross { 1.0 } else { 0.0 }),
-                font,
-                align_x: text::Alignment::Center,
-                align_y: Vertical::Center,
-                line_height: LineHeight::Relative(1.3),
-                shaping,
-                wrapping: Wrapping::default(),
-                ellipsis: text::Ellipsis::None,
-                hint_factor: renderer.hint_factor(),
-            },
-            Point::new(cross_bounds.center_x(), cross_bounds.center_y()),
-            style.text_color,
-            cross_bounds,
+    /// Composes the [`Sidebar`] from iced's own widgets: a styled [`container`]
+    /// holding a column of tab [`button`]s.
+    fn view(&self, _state: &()) -> impl iced_widget::Widget<Press, Theme, Renderer> + 'a {
+        let class = Rc::clone(&self.class);
+        let icon = (self.font.unwrap_or(ICED_AW_FONT), self.icon_size);
+        let text = (self.text_font.unwrap_or_default(), self.text_size);
+        let close_side = self.close_size * 1.3 + 1.0;
+        let (align_tabs, close_position, tab_height, padding, spacing, width) = (
+            self.align_tabs,
+            self.close_position,
+            self.tab_height,
+            self.padding,
+            self.spacing,
+            self.width,
         );
-        if is_mouse_over_cross && cross_bounds.intersects(viewport) {
-            renderer.fill_quad(
-                renderer::Quad {
-                    bounds: cross_bounds,
+
+        let tabs = self
+            .tab_labels
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(index, tab_label)| {
+                let is_active = index == self.active_tab;
+
+                // The tab button records the status it is drawn with, so the icon and
+                // close icon drawn inside it right afterwards can pick matching colors.
+                let tab_status = Rc::new(Cell::new(Status::Active));
+
+                let icon_color: IconColor<'a, Theme> = {
+                    let class = Rc::clone(&class);
+                    let tab_status = Rc::clone(&tab_status);
+                    Box::new(move |theme| {
+                        Catalog::style(theme, &class, tab_status.get()).icon_color
+                    })
+                };
+                let label =
+                    tab_label_element(tab_label, self.position, icon, text, Some(icon_color));
+
+                let close = self.on_close.as_ref().map(|_| {
+                    let (content, close_font, shaping) = iced_aw_font::advanced_text::cancel();
+                    let class = Rc::clone(&class);
+                    let tab_status = Rc::clone(&tab_status);
+
+                    button(
+                        Text::new(content)
+                            .size(self.close_size)
+                            .font(close_font)
+                            .shaping(shaping)
+                            .line_height(LineHeight::Relative(1.3))
+                            .width(Length::Fill)
+                            .height(Length::Fill)
+                            .align_x(alignment::Horizontal::Center)
+                            .align_y(alignment::Vertical::Center),
+                    )
+                    .width(close_side)
+                    .height(close_side)
+                    .padding(0)
+                    .on_press(Press::Close(index))
+                    .style(move |theme: &Theme, status| {
+                        let style = Catalog::style(theme, &class, tab_status.get());
+                        let is_hovered =
+                            matches!(status, button::Status::Hovered | button::Status::Pressed);
+
+                        button::Style {
+                            background: style.icon_background.filter(|_| is_hovered),
+                            text_color: style.text_color,
+                            border: if is_hovered {
+                                Border {
+                                    radius: style.icon_border_radius,
+                                    width: style.border_width,
+                                    color: style.border_color.unwrap_or(Color::TRANSPARENT),
+                                }
+                            } else {
+                                Border::default()
+                            },
+                            ..button::Style::default()
+                        }
+                    })
+                    ._boxed()
+                });
+
+                let fill = || space().width(Length::Fill)._boxed();
+                let content = match close {
+                    None => match align_tabs {
+                        Alignment::Start => Row::from_vec(vec![label, fill()]),
+                        Alignment::Center => Row::from_vec(vec![fill(), label, fill()]),
+                        Alignment::End => Row::from_vec(vec![fill(), label]),
+                    },
+                    Some(close) => {
+                        let (first, second) = match close_position {
+                            Position::Start => (close, label),
+                            Position::End => (label, close),
+                        };
+
+                        // The label and close icon sit at opposite edges of the tab,
+                        // unless the tabs are centered.
+                        if align_tabs == Alignment::Center {
+                            Row::from_vec(vec![fill(), first, second, fill()])
+                        } else {
+                            Row::from_vec(vec![first, fill(), second])
+                        }
+                    }
+                };
+
+                let class = Rc::clone(&class);
+
+                button(content.width(Length::Fill).align_y(Alignment::Center))
+                    .width(Length::Fill)
+                    .height(tab_height)
+                    .padding(padding)
+                    .on_press(Press::Select(index))
+                    .style(move |theme: &Theme, status| {
+                        let status = match status {
+                            button::Status::Hovered | button::Status::Pressed => Status::Hovered,
+                            _ if is_active => Status::Selected,
+                            _ => Status::Active,
+                        };
+                        tab_status.set(status);
+
+                        let style = Catalog::style(theme, &class, status);
+
+                        button::Style {
+                            background: Some(style.tab_label_background),
+                            text_color: style.text_color,
+                            border: Border {
+                                radius: 0.0.into(),
+                                width: style.tab_label_border_width,
+                                color: style.tab_label_border_color,
+                            },
+                            ..button::Style::default()
+                        }
+                    })
+                    ._boxed()
+            });
+
+        // Every tab is as wide as the widest one (or as wide as the sidebar, when it
+        // has a definite width). The tabs are measured at their natural width first,
+        // then laid out again at the shared width.
+        let tabs = CustomLayout::new(tabs.collect(), move |tabs, trees, renderer, limits| {
+            let fit = limits.width(Length::Shrink);
+            let natural_width = tabs
+                .iter_mut()
+                .zip(trees.iter_mut())
+                .map(|(tab, tree)| {
+                    tab.layout(tree, renderer, &fit);
+                    tree.size.width
+                })
+                .fold(0.0, f32::max);
+
+            let width = if width.fill_factor() == 0 && !matches!(width, Length::Fixed(_)) {
+                natural_width.min(limits.max.width)
+            } else {
+                limits.max.width
+            };
+            // Tabs stack downwards and may need more room than the sidebar was given
+            // (for example next to short content), unless their height fills the space.
+            let max_tab_height = if tab_height.fill_factor() == 0 {
+                f32::INFINITY
+            } else {
+                limits.max.height
+            };
+            let tab_limits = Limits::new(Size::new(width, 0.0), Size::new(width, max_tab_height));
+
+            let mut y = 0.0;
+            for (tab, tree) in tabs.iter_mut().zip(trees.iter_mut()) {
+                tab.layout(tree, renderer, &tab_limits);
+                tree.translation = Vector::new(0.0, y);
+                y += tree.size.height + spacing.0;
+            }
+            let height = (y - spacing.0).max(0.0);
+
+            Size::new(width, height)
+        })
+        .width(width);
+
+        container(tabs)
+            .width(width)
+            .height(self.height)
+            .style(move |theme: &Theme| {
+                let style = Catalog::style(theme, &class, Status::Active);
+
+                container::Style {
+                    background: style.background,
                     border: Border {
-                        radius: style.icon_border_radius,
+                        radius: 0.0.into(),
                         width: style.border_width,
                         color: style.border_color.unwrap_or(Color::TRANSPARENT),
                     },
-                    shadow: Shadow::default(),
-                    ..Default::default()
-                },
-                style
-                    .icon_background
-                    .unwrap_or(Background::Color(Color::TRANSPARENT)),
-            );
-        }
-    }
-
-    let bounds = layout.bounds();
-    let is_mouse_over = cursor.position().is_some_and(|pos| bounds.contains(pos));
-    let style = if is_mouse_over {
-        sidebar::Catalog::style(theme, class, Status::Hovered)
-    } else if is_selected {
-        sidebar::Catalog::style(theme, class, Status::Active)
-    } else {
-        sidebar::Catalog::style(theme, class, Status::Disabled)
-    };
-    if bounds.intersects(viewport) {
-        renderer.fill_quad(
-            renderer::Quad {
-                bounds,
-                border: Border {
-                    radius: (0.0).into(),
-                    width: style.tab_label_border_width,
-                    color: style.tab_label_border_color,
-                },
-                shadow: Shadow::default(),
-                ..Default::default()
-            },
-            style.tab_label_background,
-        );
-    }
-    let mut children = layout.children();
-    if on_close {
-        match close_position {
-            Position::Start => {
-                let cross_layout = children
-                    .next()
-                    .expect("Graphics: Expected close icon layout.");
-                render_close(renderer, &style, cross_layout, cursor, close_size, viewport);
-                let label_layout = children
-                    .next()
-                    .expect("Graphics: Layout should have a label layout");
-                render_icon_text(
-                    renderer,
-                    tab,
-                    label_layout,
-                    icon_data,
-                    text_data,
-                    &style,
-                    position,
-                );
-            }
-            Position::End => {
-                let label_layout = children
-                    .next()
-                    .expect("Graphics: Layout should have a label layout");
-                render_icon_text(
-                    renderer,
-                    tab,
-                    label_layout,
-                    icon_data,
-                    text_data,
-                    &style,
-                    position,
-                );
-                let cross_layout = children
-                    .next()
-                    .expect("Graphics: Expected close icon layout.");
-                render_close(renderer, &style, cross_layout, cursor, close_size, viewport);
-            }
-        }
-    } else {
-        let label_layout = children
-            .next()
-            .expect("Graphics: Layout should have a label layout");
-        render_icon_text(
-            renderer,
-            tab,
-            label_layout,
-            icon_data,
-            text_data,
-            &style,
-            position,
-        );
-    }
-}
-
-impl<'a, Message, TabId, Theme, Renderer> From<Sidebar<'a, Message, TabId, Theme, Renderer>>
-    for Element<'a, Message, Theme, Renderer>
-where
-    Renderer: 'a + renderer::Renderer + iced_core::text::Renderer<Font = iced_core::Font>,
-    Theme: 'a + Catalog + text::Catalog,
-    Message: 'a,
-    TabId: 'a + Eq + Clone,
-{
-    fn from(sidebar: Sidebar<'a, Message, TabId, Theme, Renderer>) -> Self {
-        Element::new(sidebar)
+                    ..container::Style::default()
+                }
+            })
     }
 }
 
@@ -1096,33 +716,33 @@ pub enum SidebarPosition {
     End,
 }
 
-/// A [`SidebarWithContent`] widget for showing a [`Sidebar`]
-/// along with the tab's content.
+/// A widget for showing a [`Sidebar`]
+/// of tabs and the content of the selected tab.
 ///
 /// # Example
 /// ```ignore
 /// # use iced_aw::sidebar::{TabLabel, SidebarWithContent};
-/// # use iced_widget::Text;
+/// # use iced_widget::{Column, Text};
 /// #
 /// #[derive(Debug, Clone)]
 /// enum Message {
 ///     TabSelected(TabId),
 /// }
 ///
-/// #[derive(Debug, Clone)]
+/// #[derive(PartialEq, Hash)]
 /// enum TabId {
 ///    One,
 ///    Two,
 ///    Three,
 /// }
 ///
-/// let tabs = SidebarWithContent::new(Message::TabSelected)
+/// let tabs = SidebarWithContent::new(
+///     Message::TabSelected,
+/// )
 /// .push(TabId::One, TabLabel::Text(String::from("One")), Text::new(String::from("One")))
 /// .push(TabId::Two, TabLabel::Text(String::from("Two")), Text::new(String::from("Two")))
-/// .push(TabId::Three, TabLabel::Text(String::from("Three")), Text::new(String::from("Three")))
 /// .set_active_tab(&TabId::Two);
 /// ```
-///
 #[allow(missing_debug_implementations)]
 pub struct SidebarWithContent<
     'a,
@@ -1131,19 +751,27 @@ pub struct SidebarWithContent<
     Theme = iced_widget::Theme,
     Renderer = iced_widget::Renderer,
 > where
-    Renderer: 'a + renderer::Renderer + iced_core::text::Renderer,
     Theme: Catalog,
-    TabId: Eq + Clone,
 {
-    /// The [`Sidebar`] of the [`SidebarWithContent`].
+    /// The sidebar and the content, put together when iced first asks for them.
+    instance:
+        Instance<'a, WithContent<'a, Message, TabId, Theme, Renderer>, Message, Theme, Renderer>,
+}
+
+/// What a [`SidebarWithContent`] is made of.
+struct WithContent<'a, Message, TabId, Theme, Renderer>
+where
+    Theme: Catalog,
+{
+    /// The [`Sidebar`].
     sidebar: Sidebar<'a, Message, TabId, Theme, Renderer>,
-    /// The vector containing the content of the tabs.
+    /// The content of each tab.
     tabs: Vec<Element<'a, Message, Theme, Renderer>>,
-    /// The vector containing the indices of the tabs.
+    /// The ids of the tabs.
     indices: Vec<TabId>,
-    /// The position of the [`Sidebar`].
+    /// Where the [`Sidebar`] is placed next to the content.
     sidebar_position: SidebarPosition,
-    /// the width of the [`SidebarWithContent`].
+    /// The width of the [`SidebarWithContent`].
     width: Length,
     /// The height of the [`SidebarWithContent`].
     height: Length,
@@ -1151,15 +779,17 @@ pub struct SidebarWithContent<
 
 impl<'a, Message, TabId, Theme, Renderer> SidebarWithContent<'a, Message, TabId, Theme, Renderer>
 where
-    Renderer: 'a + renderer::Renderer + iced_core::text::Renderer<Font = Font>,
-    Theme: Catalog + text::Catalog,
-    TabId: Eq + Clone,
+    Message: 'a,
+    Renderer: 'a + renderer::Renderer + iced_core::text::Renderer,
+    Theme: 'a + Catalog + text::Catalog + button::Catalog + container::Catalog,
+    <Theme as text::Catalog>::Class<'a>: From<text::StyleFn<'a, Theme>>,
+    <Theme as button::Catalog>::Class<'a>: From<button::StyleFn<'a, Theme>>,
+    <Theme as container::Catalog>::Class<'a>: From<container::StyleFn<'a, Theme>>,
+    TabId: 'a + Eq + Clone,
 {
-    /// Creates a new [`SidebarWithContent`] widget with the index of the selected tab and a
-    /// specified message which will be send when a tab is selected by the user.
+    /// Creates a new [`SidebarWithContent`] with the given [`Sidebar`].
     ///
     /// It expects:
-    ///     * the index of the currently active tab.
     ///     * the function that will be called if a tab is selected by the user.
     ///         It takes the index of the selected tab.
     pub fn new<F>(on_select: F) -> Self
@@ -1169,13 +799,11 @@ where
         Self::new_with_tabs(Vec::new(), on_select)
     }
 
-    /// Similar to `new` but with a given Vector of the
-    /// [`TabLabel`] along with the tab's content.
+    /// Similar to [`new`](Self::new) but with a given Vector of the
+    /// [`TabLabel`]s and their content.
     ///
     /// It expects:
-    ///     * the index of the currently active tab.
-    ///     * a vector containing the [`TabLabel`]s along with the content
-    ///         [`Element`]s of the [`SidebarWithContent`].
+    ///     * a vector containing the [`TabLabel`]s and the content of each tab.
     ///     * the function that will be called if a tab is selected by the user.
     ///         It takes the index of the selected tab.
     pub fn new_with_tabs<F>(
@@ -1193,70 +821,81 @@ where
             indices.push(id);
             elements.push(element);
         }
-        SidebarWithContent {
-            sidebar: Sidebar::with_tab_labels(tab_labels, on_select),
-            tabs: elements,
-            indices,
-            sidebar_position: SidebarPosition::Start,
-            width: Length::Fill,
-            height: Length::Shrink,
+
+        Self {
+            instance: Instance::with(
+                WithContent {
+                    sidebar: Sidebar::with_tab_labels(tab_labels, on_select),
+                    tabs: elements,
+                    indices,
+                    sidebar_position: SidebarPosition::Start,
+                    width: Length::Fill,
+                    height: Length::Fit,
+                },
+                build_with_content,
+            ),
         }
     }
 
+    /// What the [`SidebarWithContent`] is made of.
+    fn parts(&mut self) -> &mut WithContent<'a, Message, TabId, Theme, Renderer> {
+        self.instance.component_mut()
+    }
+
+    /// The [`Tabs`] of the [`Sidebar`].
+    fn tabs(&mut self) -> &mut Tabs<'a, Message, TabId, Theme> {
+        self.parts().sidebar.tabs()
+    }
+
     /// Sets the size of the close icon of the
-    /// [`TabLabel`] of the
-    /// [`Sidebar`].
+    /// [`TabLabel`]s of the [`Sidebar`].
     #[must_use]
     pub fn close_size(mut self, close_size: f32) -> Self {
-        self.sidebar = self.sidebar.close_size(close_size);
+        self.tabs().close_size = close_size;
         self
     }
 
     /// Sets the alignment of the tabs for the [`Sidebar`].
     #[must_use]
     pub fn align_tabs(mut self, align: Alignment) -> Self {
-        self.sidebar = self.sidebar.align_tabs(align);
+        self.tabs().align_tabs = align;
         self
     }
 
-    /// Sets the Icon render Position for the
-    /// [`TabLabel`] of the
-    /// [`Sidebar`].
+    /// Sets the [`Position`] of the icon next to the text of the
+    /// [`TabLabel`]s of the [`Sidebar`].
     #[must_use]
     pub fn tab_icon_position(mut self, position: Position) -> Self {
-        self.sidebar = self.sidebar.set_position(position);
+        self.tabs().position = position;
         self
     }
 
-    /// Sets the close icon render Position for the tab of the
-    /// [`Sidebar`].
+    /// Sets the [`Position`] of the close icon of the tabs of the [`Sidebar`].
     #[must_use]
     pub fn close_icon_position(mut self, position: Position) -> Self {
-        self.sidebar = self.sidebar.set_close_position(position);
+        self.tabs().close_position = position;
         self
     }
 
     /// Sets the height of the [`SidebarWithContent`].
     #[must_use]
     pub fn height(mut self, height: impl Into<Length>) -> Self {
-        self.height = height.into();
+        self.parts().height = height.into();
         self
     }
 
     /// Sets the font of the icons of the
-    /// [`TabLabel`]s of the
-    /// [`Sidebar`].
+    /// [`TabLabel`]s of the [`Sidebar`].
     #[must_use]
     pub fn icon_font(mut self, font: Font) -> Self {
-        self.sidebar = self.sidebar.icon_font(font);
+        self.tabs().font = Some(font);
         self
     }
 
-    /// Sets the icon size of the [`TabLabel`] of the
-    /// [`Sidebar`].
+    /// Sets the icon size of the [`TabLabel`]s of the [`Sidebar`].
     #[must_use]
     pub fn icon_size(mut self, icon_size: f32) -> Self {
-        self.sidebar = self.sidebar.icon_size(icon_size);
+        self.tabs().icon_size = icon_size;
         self
     }
 
@@ -1269,48 +908,57 @@ where
     where
         F: 'static + Fn(TabId) -> Message,
     {
-        self.sidebar = self.sidebar.on_close(on_close);
+        self.tabs().on_close = Some(Box::new(on_close));
         self
     }
 
-    /// Pushes a [`TabLabel`] along with the tabs
-    /// content to the [`SidebarWithContent`].
+    /// Pushes a [`TabLabel`] along with the tabs content to the [`SidebarWithContent`].
     #[must_use]
-    pub fn push<E>(mut self, id: TabId, tab_label: TabLabel, element: E) -> Self
-    where
-        E: Into<Element<'a, Message, Theme, Renderer>>,
-    {
-        self.sidebar = self.sidebar.push(id.clone(), tab_label);
-        self.tabs.push(element.into());
-        self.indices.push(id);
+    pub fn push(
+        mut self,
+        id: TabId,
+        tab_label: TabLabel,
+        element: impl Widget<Message, Theme, Renderer> + 'a,
+    ) -> Self {
+        let parts = self.parts();
+        let tabs = parts.sidebar.tabs();
+        tabs.tab_labels.push(tab_label);
+        tabs.tab_indices.push(id.clone());
+        parts.tabs.push(element._boxed());
+        parts.indices.push(id);
         self
     }
 
-    /// Sets the active tab of the [`SidebarWithContent`] using the ``TabId``.
+    /// Sets the active tab of the [`SidebarWithContent`].
     #[must_use]
     pub fn set_active_tab(mut self, id: &TabId) -> Self {
-        self.sidebar = self.sidebar.set_active_tab(id);
+        let tabs = self.tabs();
+        tabs.active_tab = tabs
+            .tab_indices
+            .iter()
+            .position(|tab| tab == id)
+            .unwrap_or(0);
         self
     }
 
-    /// Sets the height of the [`Sidebar`] of the [`SidebarWithContent`].
+    /// Sets the height of the [`Sidebar`].
     #[must_use]
     pub fn sidebar_height(mut self, height: Length) -> Self {
-        self.sidebar = self.sidebar.height(height);
+        self.tabs().height = height;
         self
     }
 
-    /// Sets the width of the [`Sidebar`] of the [`SidebarWithContent`].
+    /// Sets the width of the [`Sidebar`].
     #[must_use]
     pub fn sidebar_width(mut self, width: Length) -> Self {
-        self.sidebar = self.sidebar.width(width);
+        self.tabs().width = width;
         self
     }
 
     /// Sets the [`SidebarPosition`] of the [`Sidebar`].
     #[must_use]
     pub fn sidebar_position(mut self, position: SidebarPosition) -> Self {
-        self.sidebar_position = position;
+        self.parts().sidebar_position = position;
         self
     }
 
@@ -1318,390 +966,89 @@ where
     #[must_use]
     pub fn sidebar_style(mut self, style: impl Fn(&Theme, Status) -> Style + 'a) -> Self
     where
-        <Theme as Catalog>::Class<'a>: From<StyleFn<'a, Theme, Style>>,
+        <Theme as Catalog>::Class<'a>: From<StyleFn<'a, Theme>>,
     {
-        self.sidebar = self.sidebar.style(style);
+        self.tabs().class = Rc::new((Box::new(style) as StyleFn<'a, Theme>).into());
         self
     }
 
     /// Sets the padding of the tabs of the [`Sidebar`].
     #[must_use]
     pub fn tab_label_padding(mut self, padding: impl Into<Padding>) -> Self {
-        self.sidebar = self.sidebar.padding(padding);
+        self.tabs().padding = padding.into();
         self
     }
 
-    /// Sets the spacing between the tabs of the
-    /// [`Sidebar`].
+    /// Sets the spacing between the tabs of the [`Sidebar`].
     #[must_use]
     pub fn tab_label_spacing(mut self, spacing: impl Into<Pixels>) -> Self {
-        self.sidebar = self.sidebar.spacing(spacing);
+        self.tabs().spacing = spacing.into();
         self
     }
 
     /// Sets the font of the text of the
-    /// [`TabLabel`]s of the
-    /// [`Sidebar`].
+    /// [`TabLabel`]s of the [`Sidebar`].
     #[must_use]
     pub fn text_font(mut self, text_font: Font) -> Self {
-        self.sidebar = self.sidebar.text_font(text_font);
+        self.tabs().text_font = Some(text_font);
         self
     }
 
-    /// Sets the text size of the [`TabLabel`] of the
-    /// [`Sidebar`].
+    /// Sets the text size of the [`TabLabel`]s of the [`Sidebar`].
     #[must_use]
     pub fn text_size(mut self, text_size: f32) -> Self {
-        self.sidebar = self.sidebar.text_size(text_size);
+        self.tabs().text_size = text_size;
         self
     }
 
     /// Sets the width of the [`SidebarWithContent`].
     #[must_use]
     pub fn width(mut self, width: impl Into<Length>) -> Self {
-        self.width = width.into();
+        self.parts().width = width.into();
         self
     }
 }
 
-impl<Message, TabId, Theme, Renderer> Widget<Message, Theme, Renderer>
-    for SidebarWithContent<'_, Message, TabId, Theme, Renderer>
+forward_widget!(
+    impl['a, Message, TabId, Theme, Renderer] SidebarWithContent<'a, Message, TabId, Theme, Renderer>
+        => <Message, Theme, Renderer>
+    where [Theme: Catalog]
+);
+
+/// Puts the [`Sidebar`] of a [`SidebarWithContent`] next to the content of
+/// its active tab.
+fn build_with_content<'a, Message, TabId, Theme, Renderer>(
+    parts: WithContent<'a, Message, TabId, Theme, Renderer>,
+) -> Element<'a, Message, Theme, Renderer>
 where
-    Renderer: renderer::Renderer + iced_core::text::Renderer<Font = Font>,
-    Theme: Catalog + text::Catalog,
-    TabId: Eq + Clone,
-{
-    fn diff(&mut self, tree: &mut Tree) {
-        // should be 2 elements in the list always if not lets reload them.
-        if tree.children.len() != 2 {
-            let tabs = Tree {
-                tag: Tag::stateless(),
-                state: State::None,
-                children: self.tabs.iter().map(Tree::new).collect(),
-            };
-            let bar = Tree {
-                tag: self.sidebar.tag(),
-                state: self.sidebar.state(),
-                children: vec![],
-            };
-            tree.children = vec![bar, tabs]
-        }
-
-        if let Some(tabs) = tree.children.get_mut(1) {
-            tabs.diff_children(&mut self.tabs);
-        }
-    }
-
-    fn size(&self) -> Size<Length> {
-        Size::new(self.width, self.height)
-    }
-
-    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) -> Node {
-        let sidebar_limits = limits.width(Length::Shrink).height(self.height);
-        let mut sidebar_node =
-            self.sidebar
-                .layout(&mut tree.children[0], renderer, &sidebar_limits);
-        let tab_content_limits = limits
-            .width(self.width)
-            .height(self.height)
-            .shrink([sidebar_node.size().width, 0.0]);
-        let mut tab_content_node = if let (Some(element), Some(child)) = (
-            self.tabs.get_mut(self.sidebar.get_active_tab_idx()),
-            tree.children.get_mut(1),
-        ) {
-            element.as_widget_mut().layout(
-                &mut child.children[self.sidebar.get_active_tab_idx()],
-                renderer,
-                &tab_content_limits,
-            )
-        } else {
-            Row::<Message, Theme, Renderer>::new()
-                .width(Length::Fill)
-                .height(Length::Shrink)
-                .layout(tree, renderer, &tab_content_limits)
-        };
-        let sidebar_bounds = sidebar_node.bounds();
-        sidebar_node = sidebar_node.move_to(Point::new(
-            sidebar_bounds.x
-                + match self.sidebar_position {
-                    SidebarPosition::Start => 0.0,
-                    SidebarPosition::End => tab_content_node.bounds().width,
-                },
-            sidebar_bounds.y,
-        ));
-        let tab_content_bounds = tab_content_node.bounds();
-        tab_content_node = tab_content_node.move_to(Point::new(
-            tab_content_bounds.x
-                + match self.sidebar_position {
-                    SidebarPosition::Start => sidebar_node.bounds().width,
-                    SidebarPosition::End => 0.0,
-                },
-            tab_content_bounds.y,
-        ));
-        Node::with_children(
-            Size::new(
-                sidebar_node.size().width + tab_content_node.size().width,
-                tab_content_node.size().height,
-            ),
-            match self.sidebar_position {
-                SidebarPosition::Start => vec![sidebar_node, tab_content_node],
-                SidebarPosition::End => vec![tab_content_node, sidebar_node],
-            },
-        )
-    }
-
-    fn update(
-        &mut self,
-        state: &mut Tree,
-        event: &Event,
-        layout: Layout<'_>,
-        cursor: Cursor,
-        renderer: &Renderer,
-        shell: &mut Shell<'_, Message>,
-        viewport: &Rectangle,
-    ) {
-        let mut children = layout.children();
-        let (sidebar_layout, tab_content_layout) = match self.sidebar_position {
-            SidebarPosition::Start => {
-                let sidebar_layout = children
-                    .next()
-                    .expect("Native: Layout should have a Sidebar layout at line start position");
-                let tab_content_layout = children.next().expect(
-                    "Native: Layout should have a tab content layout at line start position",
-                );
-                (sidebar_layout, tab_content_layout)
-            }
-            SidebarPosition::End => {
-                let tab_content_layout = children
-                    .next()
-                    .expect("Native: Layout should have a tab content layout at line end position");
-                let sidebar_layout = children
-                    .next()
-                    .expect("Native: Layout should have a Sidebar layout at line end position");
-                (sidebar_layout, tab_content_layout)
-            }
-        };
-        self.sidebar.update(
-            &mut Tree::empty(),
-            event,
-            sidebar_layout,
-            cursor,
-            renderer,
-            shell,
-            viewport,
-        );
-        let idx = self.sidebar.get_active_tab_idx();
-        if let Some(element) = self.tabs.get_mut(idx) {
-            element.as_widget_mut().update(
-                &mut state.children[1].children[idx],
-                event,
-                tab_content_layout,
-                cursor,
-                renderer,
-                shell,
-                viewport,
-            );
-        }
-    }
-
-    fn mouse_interaction(
-        &self,
-        state: &Tree,
-        layout: Layout<'_>,
-        cursor: Cursor,
-        viewport: &Rectangle,
-        renderer: &Renderer,
-    ) -> mouse::Interaction {
-        // Sidebar
-        let mut children = layout.children();
-        let sidebar_layout = match self.sidebar_position {
-            SidebarPosition::Start => children
-                .next()
-                .expect("Native: There should be a Sidebar at the line start position"),
-            SidebarPosition::End => children
-                .last()
-                .expect("Native: There should be a Sidebar at the line end position"),
-        };
-        let mut mouse_interaction = mouse::Interaction::default();
-        let new_mouse_interaction = self.sidebar.mouse_interaction(
-            &Tree::empty(),
-            sidebar_layout,
-            cursor,
-            viewport,
-            renderer,
-        );
-        if new_mouse_interaction > mouse_interaction {
-            mouse_interaction = new_mouse_interaction;
-        }
-
-        // Tab content
-        let mut children = layout.children();
-        let tab_content_layout = match self.sidebar_position {
-            SidebarPosition::Start => children
-                .last()
-                .expect("Graphics: There should be a Sidebar at the line start position"),
-            SidebarPosition::End => children
-                .next()
-                .expect("Graphics: There should be a Sidebar at the line end position"),
-        };
-        let idx = self.sidebar.get_active_tab_idx();
-        if let Some(element) = self.tabs.get(idx) {
-            let new_mouse_interaction = element.as_widget().mouse_interaction(
-                &state.children[1].children[idx],
-                tab_content_layout,
-                cursor,
-                viewport,
-                renderer,
-            );
-
-            if new_mouse_interaction > mouse_interaction {
-                mouse_interaction = new_mouse_interaction;
-            }
-        }
-        mouse_interaction
-    }
-
-    fn draw(
-        &self,
-        state: &Tree,
-        renderer: &mut Renderer,
-        theme: &Theme,
-        style: &renderer::Style,
-        layout: Layout<'_>,
-        cursor: Cursor,
-        viewport: &Rectangle,
-    ) {
-        let mut children = layout.children();
-        let sidebar_layout = match self.sidebar_position {
-            SidebarPosition::Start => children
-                .next()
-                .expect("Native: There should be a Sidebar at the line start position"),
-            SidebarPosition::End => children
-                .last()
-                .expect("Native: There should be a Sidebar at the line end position"),
-        };
-        self.sidebar.draw(
-            &Tree::empty(),
-            renderer,
-            theme,
-            style,
-            sidebar_layout,
-            cursor,
-            viewport,
-        );
-        let mut children = layout.children();
-        let tab_content_layout = match self.sidebar_position {
-            SidebarPosition::Start => children
-                .last()
-                .expect("Graphics: There should be a Sidebar at the line start position"),
-            SidebarPosition::End => children
-                .next()
-                .expect("Graphics: There should be a Sidebar at the line end position"),
-        };
-        let idx = self.sidebar.get_active_tab_idx();
-        if let Some(element) = self.tabs.get(idx) {
-            element.as_widget().draw(
-                &state.children[1].children[idx],
-                renderer,
-                theme,
-                style,
-                tab_content_layout,
-                cursor,
-                viewport,
-            );
-        }
-    }
-
-    fn overlay<'b>(
-        &'b mut self,
-        state: &'b mut Tree,
-        layout: Layout<'b>,
-        renderer: &Renderer,
-        viewport: &Rectangle,
-        translation: Vector,
-    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        let layout = match self.sidebar_position {
-            SidebarPosition::Start => layout.children().nth(1),
-            SidebarPosition::End => layout.children().next(),
-        };
-        layout.and_then(|layout| {
-            let idx = self.sidebar.get_active_tab_idx();
-            self.tabs
-                .get_mut(idx)
-                .map(Element::as_widget_mut)
-                .and_then(|w| {
-                    w.overlay(
-                        &mut state.children[1].children[idx],
-                        layout,
-                        renderer,
-                        viewport,
-                        translation,
-                    )
-                })
-        })
-    }
-
-    fn operate(
-        &mut self,
-        tree: &mut Tree,
-        layout: Layout<'_>,
-        renderer: &Renderer,
-        operation: &mut dyn Operation<()>,
-    ) {
-        let active_tab = self.sidebar.get_active_tab_idx();
-        let mut children = layout.children();
-
-        // Get sidebar and tab content layouts based on position
-        let (sidebar_layout, tab_content_layout) = match self.sidebar_position {
-            SidebarPosition::Start => {
-                let sidebar_layout = children
-                    .next()
-                    .expect("Layout should have a sidebar layout at start position");
-                let tab_content_layout = children
-                    .next()
-                    .expect("Layout should have a tab content layout at start position");
-                (sidebar_layout, tab_content_layout)
-            }
-            SidebarPosition::End => {
-                let tab_content_layout = children
-                    .next()
-                    .expect("Layout should have a tab content layout at end position");
-                let sidebar_layout = children
-                    .next()
-                    .expect("Layout should have a sidebar layout at end position");
-                (sidebar_layout, tab_content_layout)
-            }
-        };
-
-        operation.container(None, layout.bounds());
-        operation.traverse(&mut |operation| {
-            // Operate on the sidebar to expose tab labels
-            self.sidebar
-                .operate(&mut tree.children[0], sidebar_layout, renderer, operation);
-
-            // Operate on the active tab content
-            self.tabs[active_tab].as_widget_mut().operate(
-                &mut tree.children[1].children[active_tab],
-                tab_content_layout,
-                renderer,
-                operation,
-            );
-        });
-    }
-}
-
-impl<'a, Message, TabId, Theme, Renderer>
-    From<SidebarWithContent<'a, Message, TabId, Theme, Renderer>>
-    for Element<'a, Message, Theme, Renderer>
-where
-    Renderer: 'a + renderer::Renderer + iced_core::text::Renderer<Font = Font>,
-    Theme: 'a + Catalog + text::Catalog,
     Message: 'a,
+    Renderer: 'a + renderer::Renderer,
+    Theme: 'a + Catalog,
     TabId: 'a + Eq + Clone,
 {
-    fn from(content: SidebarWithContent<'a, Message, TabId, Theme, Renderer>) -> Self {
-        Element::new(content)
-    }
+    let WithContent {
+        sidebar,
+        mut tabs,
+        sidebar_position,
+        width,
+        height,
+        ..
+    } = parts;
+
+    let active_tab = sidebar.get_active_tab_idx();
+    let content = if active_tab < tabs.len() {
+        tabs.swap_remove(active_tab)
+    } else {
+        space().width(Length::Fill)._boxed()
+    };
+    let sidebar = sidebar._boxed();
+
+    let row = match sidebar_position {
+        SidebarPosition::Start => Row::from_vec(vec![sidebar, content]),
+        SidebarPosition::End => Row::from_vec(vec![content, sidebar]),
+    };
+
+    row.width(width).height(height)._boxed()
 }
 
 #[cfg(test)]
@@ -1726,13 +1073,26 @@ mod tests {
     type TestSidebarWithContent<'a> =
         SidebarWithContent<'a, TestMessage, TestTabId, iced_widget::Theme>;
 
+    /// What a [`SidebarWithContent`] is made of.
+    fn parts<'b>(
+        sidebar: &'b TestSidebarWithContent<'static>,
+    ) -> std::cell::Ref<
+        'b,
+        WithContent<'static, TestMessage, TestTabId, iced_widget::Theme, iced_widget::Renderer>,
+    > {
+        sidebar
+            .instance
+            .component()
+            .expect("the sidebar has not been shown")
+    }
+
     #[test]
     fn sidebar_new_creates_instance() {
         let sidebar = TestSidebar::new(TestMessage::TabSelected);
 
         assert_eq!(sidebar.get_active_tab_idx(), 0);
         assert_eq!(sidebar.size(), 0);
-        assert_eq!(sidebar.get_width(), Length::Shrink);
+        assert_eq!(sidebar.get_width(), Length::Fit);
         assert_eq!(sidebar.get_height(), Length::Fill);
     }
 
@@ -1755,7 +1115,7 @@ mod tests {
             .set_active_tab(&TestTabId::Two);
 
         assert_eq!(sidebar.get_active_tab_idx(), 1);
-        assert_eq!(sidebar.get_active_tab_id(), Some(&TestTabId::Two));
+        assert_eq!(sidebar.get_active_tab_id(), Some(TestTabId::Two));
     }
 
     #[test]
@@ -1822,8 +1182,8 @@ mod tests {
     fn sidebar_with_content_new_creates_instance() {
         let sidebar = TestSidebarWithContent::new(TestMessage::TabSelected);
 
-        assert_eq!(sidebar.sidebar.get_active_tab_idx(), 0);
-        assert_eq!(sidebar.sidebar.size(), 0);
+        assert_eq!(parts(&sidebar).sidebar.get_active_tab_idx(), 0);
+        assert_eq!(parts(&sidebar).sidebar.size(), 0);
     }
 
     #[test]
@@ -1842,9 +1202,9 @@ mod tests {
                 Text::new("Content Two"),
             );
 
-        assert_eq!(sidebar.sidebar.size(), 2);
-        assert_eq!(sidebar.tabs.len(), 2);
-        assert_eq!(sidebar.indices.len(), 2);
+        assert_eq!(parts(&sidebar).sidebar.size(), 2);
+        assert_eq!(parts(&sidebar).tabs.len(), 2);
+        assert_eq!(parts(&sidebar).indices.len(), 2);
     }
 
     #[test]
@@ -1864,7 +1224,7 @@ mod tests {
             )
             .set_active_tab(&TestTabId::Two);
 
-        assert_eq!(sidebar.sidebar.get_active_tab_idx(), 1);
+        assert_eq!(parts(&sidebar).sidebar.get_active_tab_idx(), 1);
     }
 
     #[test]
@@ -1891,7 +1251,7 @@ mod tests {
             .tab_icon_position(Position::End)
             .close_icon_position(Position::Start);
 
-        assert_eq!(sidebar.sidebar.size(), 1);
+        assert_eq!(parts(&sidebar).sidebar.size(), 1);
     }
 
     #[test]
@@ -1913,7 +1273,7 @@ mod tests {
             .push(TestTabId::Two, TabLabel::Text("Tab Two".into()))
             .set_active_tab(&TestTabId::Two);
 
-        assert_eq!(sidebar.get_active_tab_id(), Some(&TestTabId::Two));
+        assert_eq!(sidebar.get_active_tab_id(), Some(TestTabId::Two));
     }
 
     #[test]
@@ -1929,7 +1289,7 @@ mod tests {
 
         // Verify widget trait methods are available by checking the type
         let _element: Element<TestMessage, iced_widget::Theme, iced_widget::Renderer> =
-            sidebar.into();
+            Widget::_boxed(sidebar);
     }
 
     #[test]
@@ -1950,10 +1310,10 @@ mod tests {
                 Text::new("Content Two"),
             );
 
-        assert_eq!(sidebar.sidebar.size(), 2);
+        assert_eq!(parts(&sidebar).sidebar.size(), 2);
 
         // Verify widget trait methods are available by checking the type
         let _element: Element<TestMessage, iced_widget::Theme, iced_widget::Renderer> =
-            sidebar.into();
+            Widget::_boxed(sidebar);
     }
 }

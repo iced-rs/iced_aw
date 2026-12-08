@@ -2,7 +2,6 @@
 //!
 //! *This API requires the following crate features to be activated: `color_picker`*
 
-use super::{Status, StyleFn};
 use iced_core::{Background, Color, Theme};
 
 /// The appearance of a [`ColorPicker`](crate::widget::ColorPicker).
@@ -30,6 +29,22 @@ pub struct Style {
     pub bar_border_color: Color,
 }
 
+/// The possible statuses of a [`ColorPicker`](crate::widget::color_picker::ColorPicker).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Status {
+    /// The default state.
+    Active,
+    /// The item is selected.
+    Selected,
+    /// The mouse is over it.
+    Hovered,
+    /// It has keyboard focus.
+    Focused,
+}
+
+/// A styling function for a [`ColorPicker`](crate::widget::color_picker::ColorPicker).
+pub type StyleFn<'a, Theme> = Box<dyn Fn(&Theme, Status) -> Style + 'a>;
+
 /// The Catalog of a [`ColorPicker`](crate::widget::ColorPicker).
 pub trait Catalog {
     ///Style for the trait to use.
@@ -43,7 +58,7 @@ pub trait Catalog {
 }
 
 impl Catalog for Theme {
-    type Class<'a> = StyleFn<'a, Self, Style>;
+    type Class<'a> = StyleFn<'a, Self>;
 
     fn default<'a>() -> Self::Class<'a> {
         Box::new(primary)
@@ -113,16 +128,6 @@ mod tests {
     fn primary_theme_hovered() {
         let theme = Theme::TokyoNight;
         let style = primary(&theme, Status::Hovered);
-
-        assert!(matches!(style.background, Background::Color(_)));
-        assert_eq!(style.border_radius, 15.0);
-        assert_eq!(style.border_width, 1.0);
-    }
-
-    #[test]
-    fn primary_theme_disabled() {
-        let theme = Theme::TokyoNight;
-        let style = primary(&theme, Status::Disabled);
 
         assert!(matches!(style.background, Background::Color(_)));
         assert_eq!(style.border_radius, 15.0);

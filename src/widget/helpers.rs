@@ -9,34 +9,6 @@ use num_traits::bounds::Bounded;
 #[allow(unused_imports)]
 use std::{borrow::Cow, fmt::Display, hash::Hash, ops::RangeBounds};
 
-/// Creates a horizontal [`Wrap`] with the given children.
-///
-/// [`Wrap`]: crate::Wrap
-#[cfg(feature = "wrap")]
-#[macro_export]
-macro_rules! wrap_horizontal {
-    () => (
-        $crate::Wrap::new()
-    );
-    ($($x:expr),+ $(,)?) => (
-        $crate::Wrap::with_elements(vec![$($crate::Element::from($x)),+])
-    );
-}
-
-/// Creates a vertical [`Wrap`] with the given children.
-///
-/// [`Wrap`]: crate::Wrap
-#[cfg(feature = "wrap")]
-#[macro_export]
-macro_rules! wrap_vertical {
-    () => (
-        $crate::Wrap::new_vertical()
-    );
-    ($($x:expr),+ $(,)?) => (
-        $crate::Wrap::with_elements_vertical(vec![$($crate::Element::from($x)),+])
-    );
-}
-
 /// Creates a vec of menu [`Item`]s
 ///
 /// [`Item`]: crate::menu::Item
@@ -137,7 +109,7 @@ macro_rules! menu_bar {
 pub fn color_picker<'a, Message, Theme, F>(
     show_picker: bool,
     color: Color,
-    underlay: impl Into<Element<'a, Message, Theme, iced_widget::Renderer>>,
+    underlay: impl iced_core::Widget<Message, Theme, iced_widget::Renderer> + 'a,
     on_cancel: Message,
     on_submit: F,
 ) -> crate::ColorPicker<'a, Message, Theme>
@@ -159,7 +131,7 @@ where
 pub fn color_picker_with_change<'a, Message, Theme, F, G>(
     show_picker: bool,
     color: Color,
-    underlay: impl Into<Element<'a, Message, Theme, iced_widget::Renderer>>,
+    underlay: impl iced_core::Widget<Message, Theme, iced_widget::Renderer> + 'a,
     on_cancel: Message,
     on_submit: F,
     on_color_change: G,
@@ -181,21 +153,27 @@ where
 /// Shortcut helper to create a [`DatePicker`] Widget.
 ///
 /// [`DatePicker`]: crate::DatePicker
-pub fn date_picker<'a, Message, Theme, F>(
+pub fn date_picker<'a, Message, Theme, Renderer, F>(
     show_picker: bool,
     date: impl Into<crate::core::date::Date>,
-    underlay: impl Into<Element<'a, Message, Theme, iced_widget::Renderer>>,
+    underlay: impl iced_core::Widget<Message, Theme, Renderer> + 'a,
     on_cancel: Message,
     on_submit: F,
-) -> crate::DatePicker<'a, Message, Theme>
+) -> crate::DatePicker<'a, Message, Theme, Renderer>
 where
-    Message: 'a + Clone,
-    Theme: 'a
+    Message: 'static + Clone,
+    Theme: 'static
         + crate::style::date_picker::Catalog
         + iced_widget::button::Catalog
         + iced_widget::text::Catalog
         + iced_widget::container::Catalog,
-    F: 'static + Fn(crate::core::date::Date) -> Message,
+    <Theme as iced_widget::button::Catalog>::Class<'a>:
+        From<iced_widget::button::StyleFn<'a, Theme>>,
+    <Theme as iced_widget::text::Catalog>::Class<'a>: From<iced_widget::text::StyleFn<'a, Theme>>,
+    <Theme as iced_widget::container::Catalog>::Class<'a>:
+        From<iced_widget::container::StyleFn<'a, Theme>>,
+    Renderer: 'static + iced_core::text::Renderer,
+    F: 'a + Fn(crate::core::date::Date) -> Message,
 {
     crate::DatePicker::new(show_picker, date, underlay, on_cancel, on_submit)
 }
@@ -204,10 +182,10 @@ where
 /// Shortcut helper to create a [`DatePicker`] Widget.
 ///
 /// [`DatePicker`]: crate::DatePicker
-pub fn time_picker<'a, Message, Theme, U, F>(
+pub fn time_picker<'a, Message, Theme, F>(
     show_picker: bool,
     time: impl Into<crate::core::time::Time>,
-    underlay: U,
+    underlay: impl iced_core::Widget<Message, Theme, iced_widget::Renderer> + 'a,
     on_cancel: Message,
     on_submit: F,
 ) -> crate::TimePicker<'a, Message, Theme>
@@ -217,38 +195,9 @@ where
         + crate::style::time_picker::Catalog
         + iced_widget::button::Catalog
         + iced_widget::text::Catalog,
-    U: Into<Element<'a, Message, Theme, iced_widget::Renderer>>,
     F: 'static + Fn(crate::core::time::Time) -> Message,
 {
     crate::TimePicker::new(show_picker, time, underlay, on_cancel, on_submit)
-}
-
-#[cfg(feature = "wrap")]
-/// Shortcut helper to create a horizontal [`Wrap`] Widget.
-///
-/// [`Wrap`]: crate::Wrap
-#[must_use]
-pub fn wrap_horizontal<Message, Theme, Renderer>(
-    children: Vec<Element<Message, Theme, Renderer>>,
-) -> crate::Wrap<Message, crate::direction::Horizontal, Theme, Renderer>
-where
-    Renderer: renderer::Renderer,
-{
-    crate::Wrap::with_elements(children)
-}
-
-#[cfg(feature = "wrap")]
-/// Shortcut helper to create a vertical [`Wrap`] Widget.
-///
-/// [`Wrap`]: crate::Wrap
-#[must_use]
-pub fn wrap_vertical<Message, Theme, Renderer>(
-    children: Vec<Element<Message, Theme, Renderer>>,
-) -> crate::Wrap<Message, crate::direction::Vertical, Theme, Renderer>
-where
-    Renderer: renderer::Renderer,
-{
-    crate::Wrap::with_elements_vertical(children)
 }
 
 #[cfg(feature = "number_input")]
@@ -263,8 +212,12 @@ pub fn number_input<'a, T, Message, Theme, Renderer, F>(
 ) -> crate::NumberInput<'a, T, Message, Theme, Renderer>
 where
     Message: Clone + 'a,
-    Renderer: iced_core::text::Renderer<Font = iced_core::Font>,
-    Theme: crate::style::number_input::ExtendedCatalog,
+    Renderer: 'a + iced_core::text::Renderer + 'static,
+    Theme: 'a + crate::style::number_input::ExtendedCatalog + iced_widget::button::Catalog,
+    <Theme as iced_widget::button::Catalog>::Class<'a>:
+        From<iced_widget::button::StyleFn<'a, Theme>>,
+    <Theme as iced_widget::text_input::Catalog>::Class<'a>:
+        From<iced_widget::text_input::StyleFn<'a, Theme>>,
     F: 'a + Fn(T) -> Message + Copy,
     T: 'a
         + num_traits::Num

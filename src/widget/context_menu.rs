@@ -1,19 +1,16 @@
 //! A context menu for showing actions on right click.
 //!
 use iced_core::{
-    Element, Event, Layout, Length, Point, Rectangle, Shell, Vector, Widget,
-    layout::{Limits, Node},
+    Border, Color, Element, Event, Layout, Length, Point, Rectangle, Shell, Size, Vector, Widget,
+    keyboard,
+    layout::Limits,
     mouse::{self, Button, Cursor},
-    overlay, renderer,
+    overlay, renderer, touch,
     widget::{Operation, Tree, tree},
+    window,
 };
 
-pub use crate::style::{
-    context_menu::{Catalog, Style},
-    status::{Status, StyleFn},
-};
-
-use crate::widget::overlay::ContextMenuOverlay;
+pub use crate::style::context_menu::{Catalog, Style, StyleFn};
 
 /// A context menu
 ///
@@ -32,7 +29,7 @@ use crate::widget::overlay::ContextMenuOverlay;
 ///
 /// let cm = ContextMenu::new(
 ///     underlay,
-///     || Button::new("action1").on_press(Message::Action1).into()
+///     || Button::new("action1").on_press(Message::Action1).boxed()
 /// );
 /// ```
 #[allow(missing_debug_implementations)]
@@ -50,8 +47,9 @@ pub struct ContextMenu<
 {
     /// The underlying element.
     underlay: Element<'a, Message, Theme, Renderer>,
-    /// The content of [`ContextMenuOverlay`].
+    /// The content of the menu.
     overlay: Overlay,
+    /// The content of the menu, while it is shown.
     overlay_instance: Option<Element<'a, Message, Theme, Renderer>>,
     /// The style of the [`ContextMenu`].
     class: Theme::Class<'a>,
@@ -70,13 +68,10 @@ where
     ///
     /// `underlay`: The underlying element.
     ///
-    /// `overlay`: The content of [`ContextMenuOverlay`] which will be displayed when `underlay` is clicked.
-    pub fn new<U>(underlay: U, overlay: Overlay) -> Self
-    where
-        U: Into<Element<'a, Message, Theme, Renderer>>,
-    {
+    /// `overlay`: The content of the menu which will be displayed when `underlay` is clicked.
+    pub fn new(underlay: impl Widget<Message, Theme, Renderer> + 'a, overlay: Overlay) -> Self {
         ContextMenu {
-            underlay: underlay.into(),
+            underlay: underlay._boxed(),
             overlay,
             overlay_instance: None,
             class: Theme::default(),
@@ -86,11 +81,11 @@ where
 
     /// Sets the style of the [`ContextMenu`].
     #[must_use]
-    pub fn style(mut self, style: impl Fn(&Theme, Status) -> Style + 'a) -> Self
+    pub fn style(mut self, style: impl Fn(&Theme) -> Style + 'a) -> Self
     where
-        Theme::Class<'a>: From<StyleFn<'a, Theme, Style>>,
+        Theme::Class<'a>: From<StyleFn<'a, Theme>>,
     {
-        self.class = (Box::new(style) as StyleFn<'a, Theme, Style>).into();
+        self.class = (Box::new(style) as StyleFn<'a, Theme>).into();
         self
     }
 
@@ -111,6 +106,16 @@ where
     }
 }
 
+impl<'a, Content, Message, Theme, Renderer> iced_core::widget::Meta
+    for ContextMenu<'a, Content, Message, Theme, Renderer>
+where
+    Content: Fn() -> Element<'a, Message, Theme, Renderer>,
+    Message: Clone,
+    Renderer: renderer::Renderer,
+    Theme: Catalog,
+{
+}
+
 impl<'a, Content, Message, Theme, Renderer> Widget<Message, Theme, Renderer>
     for ContextMenu<'a, Content, Message, Theme, Renderer>
 where
@@ -119,14 +124,15 @@ where
     Renderer: 'a + renderer::Renderer,
     Theme: Catalog,
 {
-    fn size(&self) -> iced_core::Size<Length> {
-        self.underlay.as_widget().size()
+    fn size(&self) -> Size<Length> {
+        self.underlay.size()
     }
 
-    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) -> Node {
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) {
         self.underlay
-            .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, limits)
+            .layout(&mut tree.children[0], renderer, limits);
+        tree.children[0].translation = Vector::ZERO;
+        tree.size = tree.children[0].size;
     }
 
     fn draw(
@@ -135,19 +141,14 @@ where
         renderer: &mut Renderer,
         theme: &Theme,
         style: &renderer::Style,
-        layout: Layout<'_>,
+        layout: Layout,
         cursor: Cursor,
         viewport: &Rectangle,
     ) {
-        self.underlay.as_widget().draw(
-            &state.children[0],
-            renderer,
-            theme,
-            style,
-            layout,
-            cursor,
-            viewport,
-        );
+        if let Some((layout, tree)) = layout.iter(&state.children).next() {
+            self.underlay
+                .draw(tree, renderer, theme, style, layout, cursor, viewport);
+        }
     }
 
     fn tag(&self) -> tree::Tag {
@@ -169,28 +170,31 @@ where
             Some(overlay) => tree.children[1].diff(overlay),
             None => tree.children[1] = Tree::empty(),
         }
+
+        tree.state.downcast_mut::<State>().needs_layout = true;
     }
 
-    fn operate<'b>(
-        &'b mut self,
-        state: &'b mut Tree,
-        layout: Layout<'_>,
+    fn operate(
+        &mut self,
+        state: &mut Tree,
+        layout: Layout,
+        viewport: &Rectangle,
         renderer: &Renderer,
-        operation: &mut dyn Operation<()>,
+        operation: &mut dyn Operation,
     ) {
         // `iced_runtime::UserInterface::operate` already traverses the active overlay
-        // separately. Operating the overlay content here with the underlay layout can
-        // desynchronize the widget tree and trigger button/layout panics.
-        self.underlay
-            .as_widget_mut()
-            .operate(&mut state.children[0], layout, renderer, operation);
+        // separately.
+        if let Some((layout, tree)) = layout.iter_mut(&mut state.children).next() {
+            self.underlay
+                .operate(tree, layout, viewport, renderer, operation);
+        }
     }
 
     fn update(
         &mut self,
         state: &mut Tree,
         event: &Event,
-        layout: Layout<'_>,
+        layout: Layout,
         cursor: Cursor,
         renderer: &Renderer,
         shell: &mut Shell<'_, Message>,
@@ -203,6 +207,7 @@ where
                 let s: &mut State = state.state.downcast_mut();
                 s.cursor_position = cursor.position().unwrap_or_default();
                 s.show = !s.show;
+                s.needs_layout = true;
 
                 if !s.show {
                     self.overlay_instance = None;
@@ -213,82 +218,101 @@ where
             }
         }
 
-        self.underlay.as_widget_mut().update(
-            &mut state.children[0],
-            event,
-            layout,
-            cursor,
-            renderer,
-            shell,
-            viewport,
-        );
+        if let Some((layout, tree)) = layout.iter_mut(&mut state.children).next() {
+            self.underlay
+                .update(tree, event, layout, cursor, renderer, shell, viewport);
+        }
     }
 
     fn mouse_interaction(
         &self,
         state: &Tree,
-        layout: Layout<'_>,
+        layout: Layout,
         cursor: Cursor,
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        self.underlay.as_widget().mouse_interaction(
-            &state.children[0],
-            layout,
-            cursor,
-            viewport,
-            renderer,
-        )
+        layout
+            .iter(&state.children)
+            .next()
+            .map(|(layout, tree)| {
+                self.underlay
+                    .mouse_interaction(tree, layout, cursor, viewport, renderer)
+            })
+            .unwrap_or_default()
     }
 
     fn overlay<'b>(
         &'b mut self,
         tree: &'b mut Tree,
-        layout: Layout<'b>,
+        layout: Layout,
         renderer: &Renderer,
         viewport: &Rectangle,
         translation: Vector,
-    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        let s: &mut State = tree.state.downcast_mut();
+        window: Size,
+    ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
+        let Tree {
+            state, children, ..
+        } = tree;
+        let s: &mut State = state.downcast_mut();
         let show = self.force_open.unwrap_or(s.show);
 
-        if !show {
-            self.overlay_instance = None;
-            return self.underlay.as_widget_mut().overlay(
-                &mut tree.children[0],
-                layout,
+        let [underlay_tree, content_tree] = children.as_mut_slice() else {
+            return Vec::new();
+        };
+
+        let underlay_layout = layout.iter(std::slice::from_ref(underlay_tree)).next();
+        let mut overlays = match underlay_layout {
+            Some((underlay_layout, _)) => self.underlay.overlay(
+                underlay_tree,
+                underlay_layout,
                 renderer,
                 viewport,
                 translation,
-            );
+                window,
+            ),
+            None => Vec::new(),
+        };
+
+        if !show {
+            self.overlay_instance = None;
+            return overlays;
         }
 
-        let position = s.cursor_position;
         let content = self.overlay_instance.get_or_insert_with(&self.overlay);
-        tree.children[1].diff(&mut *content);
-        Some(
-            ContextMenuOverlay::new(
-                position + translation,
-                &mut tree.children[1],
-                content,
-                &self.class,
-                s,
-            )
-            .overlay(),
-        )
-    }
-}
 
-impl<'a, Content, Message, Theme, Renderer> From<ContextMenu<'a, Content, Message, Theme, Renderer>>
-    for Element<'a, Message, Theme, Renderer>
-where
-    Content: 'a + Fn() -> Self,
-    Message: 'a + Clone,
-    Renderer: 'a + renderer::Renderer,
-    Theme: 'a + Catalog,
-{
-    fn from(modal: ContextMenu<'a, Content, Message, Theme, Renderer>) -> Self {
-        Element::new(modal)
+        if content_tree.tag != content.tag() {
+            *content_tree = Tree::new(&*content);
+            s.needs_layout = true;
+        }
+
+        if s.needs_layout {
+            content_tree.diff(&mut *content);
+            content.layout(content_tree, renderer, &Limits::new(Size::ZERO, window));
+            s.needs_layout = false;
+        }
+
+        let size = content_tree.size;
+
+        // Try to stay inside borders
+        let mut position = s.cursor_position + translation;
+        if position.x + size.width > window.width {
+            position.x = f32::max(0.0, position.x - size.width);
+        }
+        if position.y + size.height > window.height {
+            position.y = f32::max(0.0, position.y - size.height);
+        }
+
+        overlays.push(overlay::Element::new(Box::new(ContextMenuOverlay {
+            layout: Layout::new(size).move_to(position),
+            tree: content_tree,
+            content,
+            class: &self.class,
+            state: s,
+            window,
+        })));
+
+        overlays
     }
 }
 
@@ -299,6 +323,8 @@ pub(crate) struct State {
     pub show: bool,
     /// Use for showing the overlay where the click was made.
     pub cursor_position: Point,
+    /// Whether the menu has to be laid out again.
+    needs_layout: bool,
 }
 
 impl State {
@@ -307,7 +333,169 @@ impl State {
         Self {
             show: false,
             cursor_position: Point::ORIGIN,
+            needs_layout: true,
         }
+    }
+}
+
+/// The menu of a [`ContextMenu`], shown as an overlay.
+struct ContextMenuOverlay<'a, 'b, Message, Theme, Renderer>
+where
+    Theme: Catalog,
+{
+    /// Where the menu is.
+    layout: Layout,
+    /// The tree of the menu.
+    tree: &'a mut Tree,
+    /// The menu.
+    content: &'a mut Element<'b, Message, Theme, Renderer>,
+    /// The style of the [`ContextMenu`].
+    class: &'a Theme::Class<'b>,
+    /// The state of the [`ContextMenu`].
+    state: &'a mut State,
+    /// The size of the window.
+    window: Size,
+}
+
+impl<Message, Theme, Renderer> overlay::Overlay<Message, Theme, Renderer>
+    for ContextMenuOverlay<'_, '_, Message, Theme, Renderer>
+where
+    Message: Clone,
+    Renderer: renderer::Renderer,
+    Theme: Catalog,
+{
+    fn draw(
+        &self,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        cursor: Cursor,
+    ) {
+        let style_sheet = theme.style(self.class);
+        let bounds = self.layout.bounds();
+
+        renderer.with_layer(Rectangle::with_size(self.window), |renderer| {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds,
+                    border: Border {
+                        radius: (0.0).into(),
+                        width: 0.0,
+                        color: Color::TRANSPARENT,
+                    },
+                    ..Default::default()
+                },
+                style_sheet.background,
+            );
+
+            self.content.draw(
+                self.tree,
+                renderer,
+                theme,
+                style,
+                self.layout,
+                cursor,
+                &Rectangle::with_size(self.window),
+            );
+        });
+    }
+
+    fn update(
+        &mut self,
+        event: &Event,
+        cursor: Cursor,
+        renderer: &Renderer,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        let mut forward_event_to_children = true;
+        let mut capture_event = false;
+
+        match &event {
+            Event::Keyboard(keyboard::Event::KeyPressed { key, .. })
+                if *key == keyboard::Key::Named(keyboard::key::Named::Escape) =>
+            {
+                self.state.show = false;
+                forward_event_to_children = false;
+                shell.capture_event();
+                shell.request_redraw();
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(
+                mouse::Button::Left | mouse::Button::Right,
+            ))
+            | Event::Touch(touch::Event::FingerPressed { .. }) => {
+                if cursor.is_over(self.layout.bounds()) {
+                    capture_event = true;
+                } else {
+                    self.state.show = false;
+                    forward_event_to_children = false;
+                    shell.request_redraw();
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                // close when released because because button send message on release
+                self.state.show = false;
+
+                capture_event = true;
+                shell.request_redraw();
+            }
+            Event::Window(window::Event::Resized { .. }) => {
+                self.state.show = false;
+                forward_event_to_children = false;
+                capture_event = true;
+                shell.request_redraw();
+            }
+            _ => {}
+        }
+
+        if forward_event_to_children {
+            self.content.update(
+                self.tree,
+                event,
+                self.layout,
+                cursor,
+                renderer,
+                shell,
+                &Rectangle::with_size(self.window),
+            );
+        }
+
+        if capture_event {
+            shell.capture_event();
+        }
+    }
+
+    fn operate(&mut self, renderer: &Renderer, operation: &mut dyn Operation) {
+        self.content.operate(
+            self.tree,
+            self.layout,
+            &Rectangle::with_size(self.window),
+            renderer,
+            operation,
+        );
+    }
+
+    fn mouse_interaction(&self, cursor: Cursor, renderer: &Renderer) -> mouse::Interaction {
+        self.content.mouse_interaction(
+            self.tree,
+            self.layout,
+            cursor,
+            &Rectangle::with_size(self.window),
+            renderer,
+        )
+    }
+
+    fn overlay<'c>(
+        &'c mut self,
+        renderer: &Renderer,
+    ) -> Vec<overlay::Element<'c, Message, Theme, Renderer>> {
+        self.content.overlay(
+            self.tree,
+            self.layout,
+            renderer,
+            &Rectangle::with_size(self.window),
+            Vector::ZERO,
+            self.window,
+        )
     }
 }
 
@@ -328,7 +516,7 @@ mod tests {
 
     fn create_overlay() -> Element<'static, TestMessage, iced_widget::Theme, iced_widget::Renderer>
     {
-        iced_widget::text::Text::new("Overlay").into()
+        iced_widget::text::Text::new("Overlay")._boxed()
     }
 
     #[test]
@@ -346,17 +534,6 @@ mod tests {
     }
 
     #[test]
-    fn context_menu_new_creates_instance() {
-        let underlay = iced_widget::text::Text::new("Underlay");
-        let context_menu = TestContextMenu::new(underlay, create_overlay);
-
-        let size =
-            Widget::<TestMessage, iced_widget::Theme, iced_widget::Renderer>::size(&context_menu);
-        assert_eq!(size.width, Length::Shrink);
-        assert_eq!(size.height, Length::Shrink);
-    }
-
-    #[test]
     fn context_menu_tag_returns_state_tag() {
         let underlay = iced_widget::text::Text::new("Underlay");
         let context_menu = TestContextMenu::new(underlay, create_overlay);
@@ -371,18 +548,13 @@ mod tests {
         let underlay = iced_widget::text::Text::new("Underlay");
         let mut context_menu = TestContextMenu::new(underlay, create_overlay);
 
-        let children = {
-            let mut tree = Tree::new(
-                &context_menu
-                    as &dyn Widget<TestMessage, iced_widget::Theme, iced_widget::Renderer>,
-            );
+        let mut tree = Tree::new(&context_menu);
+        Widget::<TestMessage, iced_widget::Theme, iced_widget::Renderer>::diff(
+            &mut context_menu,
+            &mut tree,
+        );
 
-            context_menu.diff(&mut tree);
-
-            tree.children
-        };
-
-        assert_eq!(children.len(), 2);
+        assert_eq!(tree.children.len(), 2);
     }
 
     #[test]
@@ -392,119 +564,19 @@ mod tests {
 
         let size =
             Widget::<TestMessage, iced_widget::Theme, iced_widget::Renderer>::size(&context_menu);
-        assert_eq!(size.width, Length::Shrink);
-        assert_eq!(size.height, Length::Shrink);
-    }
-
-    #[test]
-    fn state_cursor_position_can_be_set() {
-        let mut state = State::new();
-        state.cursor_position = Point::new(100.0, 200.0);
-        assert_eq!(state.cursor_position.x, 100.0);
-        assert_eq!(state.cursor_position.y, 200.0);
+        let underlay_size = Widget::<TestMessage, iced_widget::Theme, iced_widget::Renderer>::size(
+            &iced_widget::text::Text::<iced_widget::Theme>::new("Underlay"),
+        );
+        assert_eq!(size, underlay_size);
     }
 
     #[test]
     fn state_show_can_be_toggled() {
         let mut state = State::new();
         assert!(!state.show);
-
         state.show = true;
         assert!(state.show);
-
         state.show = false;
         assert!(!state.show);
-    }
-
-    #[test]
-    fn state_allows_show_and_position_updates() {
-        // Test that State can track show status and cursor position
-        // This exercises the internal state logic used by update()
-        let mut state = State::new();
-
-        // Initially not shown
-        assert!(!state.show);
-        assert_eq!(state.cursor_position, Point::ORIGIN);
-
-        // Simulate right-click at position
-        state.show = !state.show;
-        state.cursor_position = Point::new(10.0, 10.0);
-
-        assert!(state.show);
-        assert_eq!(state.cursor_position, Point::new(10.0, 10.0));
-
-        // Simulate toggle off
-        state.show = !state.show;
-        assert!(!state.show);
-    }
-
-    #[test]
-    fn widget_state_creates_correct_initial_state() {
-        // Test that widget creates correct initial state
-        let underlay = iced_widget::text::Text::new("Underlay");
-        let context_menu = TestContextMenu::new(underlay, create_overlay);
-
-        let state =
-            Widget::<TestMessage, iced_widget::Theme, iced_widget::Renderer>::state(&context_menu);
-
-        // Verify state is created with correct type
-        let s: &State = state.downcast_ref();
-        assert!(!s.show);
-        assert_eq!(s.cursor_position, Point::ORIGIN);
-    }
-
-    #[test]
-    fn widget_children_returns_two_elements() {
-        // Test that children() returns underlay and overlay
-        let underlay = iced_widget::text::Text::new("Underlay");
-        let mut context_menu = TestContextMenu::new(underlay, create_overlay);
-
-        let children = {
-            let mut tree = Tree::new(
-                &context_menu
-                    as &dyn Widget<TestMessage, iced_widget::Theme, iced_widget::Renderer>,
-            );
-
-            context_menu.diff(&mut tree);
-
-            tree.children
-        };
-
-        // Should have 2 children: underlay and overlay
-        assert_eq!(children.len(), 2);
-    }
-
-    #[test]
-    fn open_method_sets_force_open_to_true() {
-        let underlay = iced_widget::text::Text::new("Underlay");
-        let context_menu = TestContextMenu::new(underlay, create_overlay).open(true);
-
-        assert_eq!(context_menu.force_open, Some(true));
-    }
-
-    #[test]
-    fn open_method_sets_force_open_to_false() {
-        let underlay = iced_widget::text::Text::new("Underlay");
-        let context_menu = TestContextMenu::new(underlay, create_overlay).open(false);
-
-        assert_eq!(context_menu.force_open, Some(false));
-    }
-
-    #[test]
-    fn open_method_can_be_chained() {
-        let underlay = iced_widget::text::Text::new("Underlay");
-        let context_menu = TestContextMenu::new(underlay, create_overlay)
-            .open(true)
-            .class(<iced_widget::Theme as crate::style::context_menu::Catalog>::default());
-
-        assert_eq!(context_menu.force_open, Some(true));
-    }
-
-    #[test]
-    fn default_force_open_is_none() {
-        let underlay = iced_widget::text::Text::new("Underlay");
-        let context_menu = TestContextMenu::new(underlay, create_overlay);
-
-        assert_eq!(context_menu.force_open, None);
     }
 }

@@ -20,6 +20,8 @@
 #[macro_use]
 mod common;
 
+use iced::Widget as _;
+
 use iced::Theme;
 use iced_aw::{DatePicker, date_picker::Date};
 use iced_test::Error;
@@ -33,7 +35,9 @@ enum Message {
 }
 
 // Helper function to create a button with explicit Theme type
-fn create_button<'a>(text: &'a str) -> iced_widget::Button<'a, Message, Theme> {
+fn create_button<'a>(
+    text: &'a str,
+) -> iced_widget::Button<'a, Message, iced_widget::Text<'a, Theme>, Theme> {
     button(Text::new(text)).on_press(Message::Open)
 }
 
@@ -50,7 +54,7 @@ fn date_picker_can_find_underlay_button_text() -> Result<(), Error> {
 
     let (mut app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(false, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(false, date, button, Message::Cancel, Message::Submit).boxed()
     });
     let ui = simulator(&app);
     process_messages(ui, &mut app);
@@ -73,7 +77,7 @@ fn date_picker_underlay_button_opens_picker() -> Result<(), Error> {
 
     let (mut app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(false, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(false, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     // Verify the underlay button is clickable and produces Message::Open
@@ -93,7 +97,7 @@ fn date_picker_underlay_button_opens_picker() -> Result<(), Error> {
     // Verify picker displays when opened
     let (app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -116,7 +120,7 @@ fn date_picker_next_button_navigates_to_next_month() -> Result<(), Error> {
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -140,7 +144,7 @@ fn date_picker_previous_button_navigates_to_previous_month() -> Result<(), Error
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -164,7 +168,7 @@ fn date_picker_navigation_wraps_year_boundaries() -> Result<(), Error> {
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -190,7 +194,7 @@ fn date_picker_multiple_next_clicks_advance_months() -> Result<(), Error> {
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -219,7 +223,7 @@ fn date_picker_multiple_previous_clicks_go_back_months() -> Result<(), Error> {
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -247,7 +251,7 @@ fn date_picker_keyboard_next_year_navigation() -> Result<(), Error> {
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -276,7 +280,7 @@ fn date_picker_keyboard_previous_year_navigation() -> Result<(), Error> {
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -305,7 +309,7 @@ fn date_picker_keyboard_multiple_year_navigation() -> Result<(), Error> {
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -335,7 +339,7 @@ fn date_picker_cancel_button_produces_cancel_message() -> Result<(), Error> {
 
     let (mut app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -363,7 +367,7 @@ fn date_picker_submit_button_produces_submit_message() -> Result<(), Error> {
 
     let (mut app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -391,7 +395,7 @@ fn date_picker_clicking_date_and_submit_workflow() -> Result<(), Error> {
 
     let (mut app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -438,7 +442,7 @@ fn date_picker_navigate_then_submit_workflow() -> Result<(), Error> {
 
     let (mut app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -474,7 +478,7 @@ fn date_picker_mouse_click_year_next_arrow() -> Result<(), Error> {
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -503,7 +507,7 @@ fn date_picker_mouse_click_year_previous_arrow() -> Result<(), Error> {
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -531,7 +535,7 @@ fn date_picker_mouse_multiple_year_next_clicks() -> Result<(), Error> {
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -561,7 +565,7 @@ fn date_picker_mouse_rapid_year_navigation() -> Result<(), Error> {
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -598,7 +602,7 @@ fn date_picker_mouse_click_day_cell_submits_valid_date() -> Result<(), Error> {
 
     let (mut app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -645,7 +649,7 @@ fn date_picker_mouse_submit_without_day_click_uses_displayed_date() -> Result<()
 
     let (mut app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -680,7 +684,7 @@ fn date_picker_mouse_navigate_month_then_submit() -> Result<(), Error> {
 
     let (mut app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -715,7 +719,7 @@ fn date_picker_mouse_navigate_year_then_submit() -> Result<(), Error> {
 
     let (mut app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -757,7 +761,7 @@ fn date_picker_mouse_navigate_both_month_and_year_then_submit() -> Result<(), Er
 
     let (mut app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -808,7 +812,7 @@ fn date_picker_mouse_navigate_across_year_boundary_forward() -> Result<(), Error
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -832,7 +836,7 @@ fn date_picker_mouse_navigate_across_year_boundary_backward() -> Result<(), Erro
 
     let (app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -856,7 +860,7 @@ fn date_picker_mouse_navigate_leap_year_february() -> Result<(), Error> {
 
     let (mut app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -902,7 +906,7 @@ fn date_picker_mouse_rapid_month_navigation_workflow() -> Result<(), Error> {
 
     let (mut app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -945,7 +949,7 @@ fn date_picker_mouse_navigate_multiple_months_forward_and_back() -> Result<(), E
 
     let (mut app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -992,7 +996,7 @@ fn date_picker_mouse_navigate_to_different_year_and_month() -> Result<(), Error>
 
     let (mut app, _) = App::new(move || {
         let button = create_button("Open Date Picker");
-        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).into()
+        DatePicker::new(true, date, button, Message::Cancel, Message::Submit).boxed()
     });
 
     let mut ui = simulator(&app);

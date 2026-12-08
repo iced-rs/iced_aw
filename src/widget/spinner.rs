@@ -1,7 +1,7 @@
 //! A spinner to suggest something is loading.
 use iced_core::{
-    Border, Color, Element, Event, Layout, Length, Rectangle, Shell, Size, Vector, Widget,
-    layout::{Limits, Node},
+    Border, Color, Event, Layout, Length, Rectangle, Shell, Size, Vector, Widget,
+    layout::{self, Limits},
     mouse::Cursor,
     renderer,
     time::{Duration, Instant},
@@ -65,8 +65,11 @@ impl Spinner {
     }
 }
 
+/// The local state of a [`Spinner`].
 struct SpinnerState {
-    last_update: Instant,
+    /// When the spinner started spinning.
+    start: Instant,
+    /// How far around the circle the dot is, from `0.0` to `1.0`.
     t: f32,
 }
 
@@ -101,6 +104,8 @@ fn fill_circle(
     }
 }
 
+impl iced_core::widget::Meta for Spinner {}
+
 impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer> for Spinner
 where
     Renderer: renderer::Renderer,
@@ -109,12 +114,8 @@ where
         Size::new(self.width, self.height)
     }
 
-    fn layout(&mut self, _tree: &mut Tree, _renderer: &Renderer, limits: &Limits) -> Node {
-        Node::new(limits.width(self.width).height(self.height).resolve(
-            self.width,
-            self.height,
-            Size::new(f32::INFINITY, f32::INFINITY),
-        ))
+    fn layout(&mut self, tree: &mut Tree, _renderer: &Renderer, limits: &Limits) {
+        tree.size = layout::atomic(limits, self.width, self.height);
     }
 
     fn draw(
@@ -123,7 +124,7 @@ where
         renderer: &mut Renderer,
         _theme: &Theme,
         style: &renderer::Style,
-        layout: Layout<'_>,
+        layout: Layout,
         _cursor: Cursor,
         _viewport: &Rectangle,
     ) {
@@ -156,7 +157,7 @@ where
 
     fn state(&self) -> State {
         State::new(SpinnerState {
-            last_update: Instant::now(),
+            start: Instant::now(),
             t: 0.0,
         })
     }
@@ -165,7 +166,7 @@ where
         &mut self,
         state: &mut Tree,
         event: &Event,
-        layout: Layout<'_>,
+        layout: Layout,
         _cursor: Cursor,
         _renderer: &Renderer,
         shell: &mut Shell<'_, Message>,
@@ -179,32 +180,15 @@ where
             && is_visible(&bounds)
         {
             let state = state.state.downcast_mut::<SpinnerState>();
-            let duration = (*now - state.last_update).as_secs_f32();
-            let increment = if self.rate == Duration::ZERO {
-                0.0
-            } else {
-                duration * 1.0 / self.rate.as_secs_f32()
-            };
-
-            state.t += increment;
-
-            if state.t > 1.0 {
-                state.t -= 1.0;
+            // Derive the position from the total elapsed time, so it never drifts.
+            if self.rate != Duration::ZERO {
+                let elapsed = now.saturating_duration_since(state.start).as_secs_f32();
+                state.t = (elapsed / self.rate.as_secs_f32()).fract();
             }
 
             shell.request_redraw_at(window::RedrawRequest::At(
                 *now + Duration::from_millis(1000 / FRAMES_PER_SECOND),
             ));
-            state.last_update = *now;
         }
-    }
-}
-
-impl<'a, Message, Theme, Renderer> From<Spinner> for Element<'a, Message, Theme, Renderer>
-where
-    Renderer: renderer::Renderer + 'a,
-{
-    fn from(spinner: Spinner) -> Self {
-        Self::new(spinner)
     }
 }

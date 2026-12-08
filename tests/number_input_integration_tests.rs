@@ -9,7 +9,10 @@
 #[macro_use]
 mod common;
 
+use iced::Widget as _;
+
 use iced_aw::NumberInput;
+use iced_aw::iced_aw_font::advanced_text::{down_open, up_open};
 use iced_test::{Error, Simulator};
 
 #[derive(Clone, Debug)]
@@ -25,22 +28,24 @@ test_helpers!(Message);
 // Helper Functions
 // ============================================================================
 
-/// Helper to click the increment button (tries both icon variants)
-fn click_increment(ui: &mut Simulator<'_, Message>) -> Result<(), Error> {
-    if ui.find(" ▲ ").is_ok() {
-        ui.click(" ▲ ").map(|_| ())
-    } else {
-        ui.click(" + ").map(|_| ())
-    }
+/// The text shown on the increment button (an icon of the `iced_aw` font).
+fn increment_icon() -> String {
+    up_open().0
 }
 
-/// Helper to click the decrement button (tries both icon variants)
+/// The text shown on the decrement button (an icon of the `iced_aw` font).
+fn decrement_icon() -> String {
+    down_open().0
+}
+
+/// Helper to click the increment button
+fn click_increment(ui: &mut Simulator<'_, Message>) -> Result<(), Error> {
+    ui.click(increment_icon().as_str()).map(|_| ())
+}
+
+/// Helper to click the decrement button
 fn click_decrement(ui: &mut Simulator<'_, Message>) -> Result<(), Error> {
-    if ui.find(" ▼ ").is_ok() {
-        ui.click(" ▼ ").map(|_| ())
-    } else {
-        ui.click(" - ").map(|_| ())
-    }
+    ui.click(decrement_icon().as_str()).map(|_| ())
 }
 
 // ============================================================================
@@ -51,7 +56,8 @@ fn click_decrement(ui: &mut Simulator<'_, Message>) -> Result<(), Error> {
 fn number_input_can_find_value() -> Result<(), Error> {
     let value = 42u32;
 
-    let (mut app, _) = App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).into());
+    let (mut app, _) =
+        App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).boxed());
     let ui = simulator(&app);
     process_messages(ui, &mut app);
 
@@ -69,7 +75,7 @@ fn number_input_can_find_value() -> Result<(), Error> {
 fn number_input_displays_correct_initial_value() -> Result<(), Error> {
     let value = 100u32;
 
-    let (app, _) = App::new(move || NumberInput::new(&value, 0..=200, Message::Changed).into());
+    let (app, _) = App::new(move || NumberInput::new(&value, 0..=200, Message::Changed).boxed());
 
     let mut ui = simulator(&app);
     assert!(ui.find("100").is_ok(), "Initial value should be displayed");
@@ -81,12 +87,11 @@ fn number_input_displays_correct_initial_value() -> Result<(), Error> {
 fn number_input_can_find_increment_button() -> Result<(), Error> {
     let value = 50u32;
 
-    let (app, _) = App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).into());
+    let (app, _) = App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).boxed());
 
     let mut ui = simulator(&app);
-    // The up arrow button should be findable (with spaces around it: " ▲ " or " + ")
     assert!(
-        ui.find(" ▲ ").is_ok() || ui.find(" + ").is_ok(),
+        ui.find(increment_icon().as_str()).is_ok(),
         "Increment button should be findable"
     );
 
@@ -97,12 +102,11 @@ fn number_input_can_find_increment_button() -> Result<(), Error> {
 fn number_input_can_find_decrement_button() -> Result<(), Error> {
     let value = 50u32;
 
-    let (app, _) = App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).into());
+    let (app, _) = App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).boxed());
 
     let mut ui = simulator(&app);
-    // The down arrow button should be findable (with spaces around it: " ▼ " or " - ")
     assert!(
-        ui.find(" ▼ ").is_ok() || ui.find(" - ").is_ok(),
+        ui.find(decrement_icon().as_str()).is_ok(),
         "Decrement button should be findable"
     );
 
@@ -117,7 +121,8 @@ fn number_input_can_find_decrement_button() -> Result<(), Error> {
 fn number_input_increment_button_click_produces_message() -> Result<(), Error> {
     let value = 50u32;
 
-    let (mut app, _) = App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).into());
+    let (mut app, _) =
+        App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).boxed());
 
     let mut ui = simulator(&app);
 
@@ -139,7 +144,8 @@ fn number_input_increment_button_click_produces_message() -> Result<(), Error> {
 fn number_input_decrement_button_click_produces_message() -> Result<(), Error> {
     let value = 50u32;
 
-    let (mut app, _) = App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).into());
+    let (mut app, _) =
+        App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).boxed());
 
     let mut ui = simulator(&app);
 
@@ -165,7 +171,7 @@ fn number_input_decrement_button_click_produces_message() -> Result<(), Error> {
 fn number_input_cannot_increment_past_max() -> Result<(), Error> {
     let value = 100u32;
 
-    let (app, _) = App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).into());
+    let (app, _) = App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).boxed());
 
     let mut ui = simulator(&app);
 
@@ -189,7 +195,7 @@ fn number_input_cannot_increment_past_max() -> Result<(), Error> {
 fn number_input_cannot_decrement_past_min() -> Result<(), Error> {
     let value = 0u32;
 
-    let (app, _) = App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).into());
+    let (app, _) = App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).boxed());
 
     let mut ui = simulator(&app);
 
@@ -219,7 +225,7 @@ fn number_input_on_submit_produces_message() -> Result<(), Error> {
     let (mut app, _) = App::new(move || {
         NumberInput::new(&value, 0..=100, Message::Changed)
             .on_submit(Message::Submit)
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -253,7 +259,7 @@ fn number_input_works_with_i32() -> Result<(), Error> {
 
     let (app, _) = App::new(move || {
         // Use a closure that converts i32 to our Message type for testing
-        iced_aw::NumberInput::new(&value, -100..=100, |_v| Message::Submit).into()
+        iced_aw::NumberInput::new(&value, -100..=100, |_v| Message::Submit).boxed()
     });
 
     let ui = simulator(&app);
@@ -293,9 +299,13 @@ fn number_input_mouse_scroll_up_increases_value() -> Result<(), Error> {
 
     let value = 50u32;
 
-    let (mut app, _) = App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).into());
+    let (mut app, _) =
+        App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).boxed());
 
     let mut ui = simulator(&app);
+
+    // The wheel only steps the value while the cursor is over the input.
+    ui.point_at(iced::Point::new(10.0, 10.0));
 
     // Simulate mouse wheel scroll up (positive y delta)
     ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
@@ -320,9 +330,13 @@ fn number_input_mouse_scroll_down_decreases_value() -> Result<(), Error> {
 
     let value = 50u32;
 
-    let (mut app, _) = App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).into());
+    let (mut app, _) =
+        App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).boxed());
 
     let mut ui = simulator(&app);
+
+    // The wheel only steps the value while the cursor is over the input.
+    ui.point_at(iced::Point::new(10.0, 10.0));
 
     // Simulate mouse wheel scroll down (negative y delta)
     ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
@@ -350,10 +364,13 @@ fn number_input_ignore_scroll_prevents_wheel_events() -> Result<(), Error> {
     let (mut app, _) = App::new(move || {
         NumberInput::new(&value, 0..=100, Message::Changed)
             .ignore_scroll(true)
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
+
+    // Over the input, the wheel would step the value if it were not ignored.
+    ui.point_at(iced::Point::new(10.0, 10.0));
 
     // Simulate mouse wheel scroll up
     ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
@@ -378,7 +395,8 @@ fn number_input_scroll_respects_boundaries() -> Result<(), Error> {
 
     // Test scrolling down at minimum
     let value = 0u32;
-    let (mut app, _) = App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).into());
+    let (mut app, _) =
+        App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).boxed());
 
     let mut ui = simulator(&app);
 
@@ -432,7 +450,7 @@ fn number_input_multiple_increment_clicks() -> Result<(), Error> {
             let val = *self.value.borrow();
             NumberInput::new(&val, 0..=100, Message::Changed)
                 .step(5)
-                .into()
+                .boxed()
         }
     }
 
@@ -480,7 +498,7 @@ fn number_input_multiple_decrement_clicks() -> Result<(), Error> {
             let val = *self.value.borrow();
             NumberInput::new(&val, 0..=100, Message::Changed)
                 .step(5)
-                .into()
+                .boxed()
         }
     }
 
@@ -511,7 +529,7 @@ fn number_input_custom_step_with_increment() -> Result<(), Error> {
     let (mut app, _) = App::new(move || {
         NumberInput::new(&value, 0..=100, Message::Changed)
             .step(10)
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
@@ -541,14 +559,14 @@ fn number_input_ignore_buttons_hides_increment() -> Result<(), Error> {
     let (app, _) = App::new(move || {
         NumberInput::new(&value, 0..=100, Message::Changed)
             .ignore_buttons(true)
-            .into()
+            .boxed()
     });
 
     let mut ui = simulator(&app);
 
     // The buttons should not be findable when ignored
-    let inc_found = ui.find(" ▲ ").is_ok() || ui.find(" + ").is_ok();
-    let dec_found = ui.find(" ▼ ").is_ok() || ui.find(" - ").is_ok();
+    let inc_found = ui.find(increment_icon().as_str()).is_ok();
+    let dec_found = ui.find(decrement_icon().as_str()).is_ok();
 
     assert!(
         !inc_found && !dec_found,
@@ -566,7 +584,7 @@ fn number_input_ignore_buttons_hides_increment() -> Result<(), Error> {
 fn number_input_clicking_value_is_findable() -> Result<(), Error> {
     let value = 42u32;
 
-    let (app, _) = App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).into());
+    let (app, _) = App::new(move || NumberInput::new(&value, 0..=100, Message::Changed).boxed());
 
     let mut ui = simulator(&app);
 

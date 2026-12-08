@@ -2,8 +2,11 @@
 //
 // It was written by wiiznokes <wiiznokes2@gmail.com>
 
+#[path = "shared/screenshot.rs"]
+mod screenshot;
 use std::fmt::Display;
 
+use iced::Widget;
 use iced::{
     Element, Length,
     alignment::Vertical,
@@ -14,12 +17,13 @@ use iced_aw::{DropDown, drop_down};
 use iced_widget::button;
 
 fn main() -> iced::Result {
-    iced::application(
+    let application = iced::application(
         DropDownExample::default,
         DropDownExample::update,
         DropDownExample::view,
-    )
-    .run()
+    );
+
+    screenshot::run(application, &[screenshot::Step::Click("expand")])
 }
 
 #[derive(Clone, Debug, Default)]
@@ -73,18 +77,25 @@ impl DropDownExample {
 
     fn view(&self) -> Element<'_, Message> {
         let underlay = Row::new()
-            .push(Text::new(format!("Selected: {}", self.selected)))
-            .push(Button::new(Text::new("expand")).on_press(Message::Expand))
+            .push(Widget::boxed(Text::new(format!(
+                "Selected: {}",
+                self.selected
+            ))))
+            .push(Widget::boxed(
+                Button::new(Text::new("expand")).on_press(Message::Expand),
+            ))
             .spacing(8)
             .align_y(Vertical::Center);
 
         let options = Column::with_children(CHOICES.map(|choice| {
             Row::new()
-                .push(Text::new(choice.to_string()))
-                .push(Button::new(Text::new("choose")).on_press(Message::Select(choice)))
+                .push(Widget::boxed(Text::new(choice.to_string())))
+                .push(Widget::boxed(
+                    Button::new(Text::new("choose")).on_press(Message::Select(choice)),
+                ))
                 .spacing(6)
                 .align_y(Vertical::Center)
-                .into()
+                .boxed()
         }));
         let overlay = scrollable(container(options.padding([0, 4])).style(container::bordered_box));
 
@@ -98,9 +109,11 @@ impl DropDownExample {
             .width(Length::Fill)
             .height(Length::Fill)
             .align_x(iced::Alignment::Center)
-            .push(drop_down)
-            .push(button("Shouldn't not be clicked from overlay").on_press(Message::Rip))
-            .into()
+            .push(Widget::boxed(drop_down))
+            .push(Widget::boxed(
+                button("Shouldn't not be clicked from overlay").on_press(Message::Rip),
+            ))
+            .boxed()
     }
 }
 

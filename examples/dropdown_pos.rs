@@ -1,3 +1,6 @@
+#[path = "shared/screenshot.rs"]
+mod screenshot;
+use iced::Widget as _;
 use iced::{
     Alignment, Element,
     Length::{Fill, FillPortion, Shrink},
@@ -6,7 +9,10 @@ use iced::{
 use iced_aw::{DropDown, drop_down};
 
 fn main() -> iced::Result {
-    iced::application(App::default, App::update, App::view).run()
+    screenshot::run(
+        iced::application(App::default, App::update, App::view),
+        &[screenshot::Step::Click("A")],
+    )
 }
 
 #[derive(Default, Debug, Clone)]
@@ -74,7 +80,7 @@ impl App {
             ]
             .width(FillPortion(2))
         ]
-        .into()
+        .boxed()
     }
 
     fn update(&mut self, message: Message) {
@@ -98,7 +104,7 @@ fn prepare_dropdown<'a>(selected: DropDownItem, expanded: bool) -> DropDown<'a, 
         button(text(r.to_string()).size(18).wrapping(text::Wrapping::None))
             .width(Fill)
             .on_press(Message::DropdownSelect(r.clone()))
-            .into()
+            .boxed()
     })));
     DropDown::new(underlay, overlay, expanded)
         .alignment(drop_down::Alignment::Bottom)
