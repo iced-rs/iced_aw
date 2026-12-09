@@ -373,11 +373,35 @@ where
     T: Num + PartialOrd + Clone + Bounded,
     Theme: number_input::ExtendedCatalog,
 {
+    /// `value` plus the step, or `None` if that would overflow `T`.
+    ///
+    /// `std::ops` panic on overflow, and only integers have checked operations.
+    fn step_up(&self, value: &T) -> Option<T> {
+        let overflows = if self.step > T::zero() {
+            *value > T::max_value() - self.step.clone()
+        } else {
+            *value < T::min_value() - self.step.clone()
+        };
+
+        (!overflows).then(|| value.clone() + self.step.clone())
+    }
+
+    /// `value` minus the step, or `None` if that would overflow `T`.
+    fn step_down(&self, value: &T) -> Option<T> {
+        let overflows = if self.step > T::zero() {
+            *value < T::min_value() + self.step.clone()
+        } else {
+            *value > T::max_value() + self.step.clone()
+        };
+
+        (!overflows).then(|| value.clone() - self.step.clone())
+    }
+
     /// The smallest value the [`NumberInput`] can take.
     fn min(&self) -> T {
         match &self.min {
             Bound::Included(n) => n.clone(),
-            Bound::Excluded(n) => n.clone() + self.step.clone(),
+            Bound::Excluded(n) => self.step_up(n).unwrap_or_else(T::max_value),
             Bound::Unbounded => T::min_value(),
         }
     }
@@ -386,9 +410,7 @@ where
     fn max(&self) -> T {
         match &self.max {
             Bound::Included(n) => n.clone(),
-            // `max_value - step` would overflow for unsigned types whose bound is 0.
-            Bound::Excluded(n) if *n < T::min_value() + self.step.clone() => T::min_value(),
-            Bound::Excluded(n) => n.clone() - self.step.clone(),
+            Bound::Excluded(n) => self.step_down(n).unwrap_or_else(T::min_value),
             Bound::Unbounded => T::max_value(),
         }
     }
@@ -428,35 +450,31 @@ where
 
     /// The value one step up, if it can be stepped up.
     fn increased(&self) -> Option<T> {
-        let max = self.max();
-
         if !self.can_increase() {
             return None;
         }
 
-        // The step may overshoot, or overflow past the largest value of `T`.
-        if max.clone() - self.value.clone() < self.step {
-            return Some(max);
-        }
+        // A step that overshoots, or overflows `T`, stops at the largest value.
+        let max = self.max();
+        let next = self
+            .step_up(&self.value)
+            .filter(|next| *next <= max && self.valid(next));
 
-        let next = self.value.clone() + self.step.clone();
-        Some(if self.valid(&next) { next } else { max })
+        Some(next.unwrap_or(max))
     }
 
     /// The value one step down, if it can be stepped down.
     fn decreased(&self) -> Option<T> {
-        let min = self.min();
-
         if !self.can_decrease() {
             return None;
         }
 
-        if self.value.clone() - min.clone() < self.step {
-            return Some(min);
-        }
+        let min = self.min();
+        let next = self
+            .step_down(&self.value)
+            .filter(|next| *next >= min && self.valid(next));
 
-        let next = self.value.clone() - self.step.clone();
-        Some(if self.valid(&next) { next } else { min })
+        Some(next.unwrap_or(min))
     }
 
     /// Whether the user is still typing a number that `text` is the start of,
@@ -1051,6 +1069,67 @@ mod tests {
 
         assert_eq!(input.increased(), Some(255));
         assert_eq!(input.decreased(), Some(240));
+    }
+
+    /// <https://github.com/iced-rs/iced_aw/issues/446>
+    #[test]
+    fn number_input_without_room_to_step_does_not_panic() {
+        for number_input in [
+            TestNumberInput::new(&0, 0..=0, TestMessage::Changed),
+            TestNumberInput::new(&0, 0..0, TestMessage::Changed),
+        ] {
+            let input = input(&number_input);
+
+            assert_eq!(input.increased(), None);
+            assert_eq!(input.decreased(), None);
+        }
+    }
+
+    #[test]
+    fn number_input_signed_steps_do_not_overflow() {
+        type I8Input<'a> = NumberInput<'a, i8, TestMessage, iced_widget::Theme, Renderer>;
+        type I64Input<'a> = NumberInput<'a, i64, TestMessage, iced_widget::Theme, Renderer>;
+
+        let step = |value: i8, bounds: (Bound<i8>, Bound<i8>), step: i8| {
+            let number_input: I8Input =
+                NumberInput::new(&value, bounds, |_| TestMessage::Submit).step(step);
+            let input = number_input.instance.component().expect("not shown");
+
+            (input.decreased(), input.increased())
+        };
+
+        // From one end to the other of `-100..=100` is more than an `i8` holds.
+        let wide = (Bound::Included(-100), Bound::Included(100));
+        assert_eq!(step(-100, wide, 1), (None, Some(-99)));
+        assert_eq!(step(100, wide, 1), (Some(99), None));
+
+        let unbounded = (Bound::Unbounded, Bound::Unbounded);
+        assert_eq!(step(-120, unbounded, 10), (Some(i8::MIN), Some(-110)));
+        assert_eq!(step(120, unbounded, 10), (Some(110), Some(i8::MAX)));
+
+        for value in [-5, 0, 5] {
+            let number_input: I64Input = NumberInput::new(&value, .., |_| TestMessage::Submit);
+            let input = number_input.instance.component().expect("not shown");
+
+            assert_eq!(input.decreased(), Some(value - 1));
+            assert_eq!(input.increased(), Some(value + 1));
+        }
+    }
+
+    #[test]
+    fn number_input_excluded_bounds_at_the_ends_of_the_type_do_not_overflow() {
+        type U8Input<'a> = NumberInput<'a, u8, TestMessage, iced_widget::Theme, Renderer>;
+
+        for (value, bounds) in [
+            (u8::MAX, (Bound::Excluded(u8::MAX), Bound::Unbounded)),
+            (0, (Bound::Unbounded, Bound::Excluded(0))),
+        ] {
+            let number_input: U8Input = NumberInput::new(&value, bounds, |_| TestMessage::Submit);
+            let input = number_input.instance.component().expect("not shown");
+
+            assert_eq!(input.decreased(), None);
+            assert_eq!(input.increased(), None);
+        }
     }
 
     #[test]

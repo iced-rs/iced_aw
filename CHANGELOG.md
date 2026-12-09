@@ -52,7 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The flake now trusts every key the `iced-aw` Cachix cache signs with, so Nix stops ignoring the paths it serves with devenv's signature.
 - `DatePicker` reported the positions of its day numbers one row off, so tests that clicked a day by its number clicked a different day.
 - The OK and Cancel buttons of the `TimePicker` and `ColorPicker` never showed their hovered style, because they were rebuilt for every frame.
-- `NumberInput` no longer overflows when stepping an unsigned value near the end of its range.
+- `NumberInput` no longer overflows, which panicked in debug builds, when its bounds leave no room to step, like `0..=0` for an unsigned value ([#446](https://github.com/iced-rs/iced_aw/issues/446)), when it steps near the end of its type, or when its range is wider than its type can hold, like `-100..=100` for an `i8` or an unbounded `i32`.
 - `ContextMenu` did not open when its child was scaled or moved with a `float`, because iced hands the cursor to the floated child instead ([#439](https://github.com/iced-rs/iced_aw/issues/439)). It now opens on right clicks on the floated child, draws its menu above it, and keeps clicks on the menu from reaching the child under it. A floated child stays visible while the menu is open.
 - Dragging a `ColorPicker` bar or area past its edge reset that value to 0, and the last pixel was just short of the maximum, so colors like `#FF0000` could hardly be picked ([#443](https://github.com/iced-rs/iced_aw/issues/443)). Past an edge, the cursor now counts as on it. The picker also keeps its HSV color itself, so the hue no longer resets when the color turns gray or black, and no longer drifts while the saturation is dragged.
 
