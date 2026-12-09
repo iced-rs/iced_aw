@@ -159,7 +159,8 @@ impl State {
 
     /// Resets the color of the state.
     pub fn reset(&mut self) {
-        self.overlay_state.color = Color::from_rgb(0.5, 0.25, 0.25);
+        self.overlay_state
+            .set_color(Color::from_rgb(0.5, 0.25, 0.25));
         self.overlay_state.color_bar_dragged = ColorBarDragged::None;
     }
 

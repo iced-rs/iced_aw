@@ -147,7 +147,6 @@ where
     ) -> event::Status {
         let mut hsv_color_children = layout.children();
 
-        let hsv_color: Hsv = self.state.color.into();
         let mut color_changed = false;
 
         let sat_value_bounds = hsv_color_children
@@ -166,14 +165,10 @@ where
                         |value: u16, y: f32| ((i32::from(value) + y as i32).rem_euclid(360)) as u16;
 
                     if cursor.is_over(hue_bounds) {
-                        self.state.color = Color {
-                            a: self.state.color.a,
-                            ..Hsv {
-                                hue: move_value(hsv_color.hue, *y),
-                                ..hsv_color
-                            }
-                            .into()
-                        };
+                        self.state.set_hsv(Hsv {
+                            hue: move_value(self.state.hsv.hue, *y),
+                            ..self.state.hsv
+                        });
                         color_changed = true;
                     }
                 }
@@ -196,51 +191,14 @@ where
             _ => {}
         }
 
-        let calc_percentage_sat =
-            |cursor_position: Point| (cursor_position.x.max(0.0) / sat_value_bounds.width).min(1.0);
-
-        let calc_percentage_value = |cursor_position: Point| {
-            (cursor_position.y.max(0.0) / sat_value_bounds.height).min(1.0)
+        let dragged = match self.state.color_bar_dragged {
+            ColorBarDragged::SatValue => Some(sat_value_bounds),
+            ColorBarDragged::Hue => Some(hue_bounds),
+            _ => None,
         };
 
-        let calc_hue = |cursor_position: Point| {
-            ((cursor_position.x.max(0.0) / hue_bounds.width).min(1.0) * 360.0) as u16
-        };
-
-        match self.state.color_bar_dragged {
-            ColorBarDragged::SatValue => {
-                self.state.color = Color {
-                    a: self.state.color.a,
-                    ..Hsv {
-                        saturation: cursor
-                            .position_in(sat_value_bounds)
-                            .map(calc_percentage_sat)
-                            .unwrap_or_default(),
-                        value: cursor
-                            .position_in(sat_value_bounds)
-                            .map(calc_percentage_value)
-                            .unwrap_or_default(),
-                        ..hsv_color
-                    }
-                    .into()
-                };
-                color_changed = true;
-            }
-            ColorBarDragged::Hue => {
-                self.state.color = Color {
-                    a: self.state.color.a,
-                    ..Hsv {
-                        hue: cursor
-                            .position_in(hue_bounds)
-                            .map(calc_hue)
-                            .unwrap_or_default(),
-                        ..hsv_color
-                    }
-                    .into()
-                };
-                color_changed = true;
-            }
-            _ => {}
+        if let Some(bounds) = dragged {
+            color_changed |= self.state.drag(cursor, bounds);
         }
 
         if color_changed {
@@ -248,6 +206,9 @@ where
             if let Some(on_color_change) = self.on_color_change {
                 shell.publish(on_color_change(self.state.color));
             }
+        }
+
+        if color_changed || dragged.is_some() {
             event::Status::Captured
         } else {
             event::Status::Ignored
@@ -313,32 +274,34 @@ where
                         //|value: f32, y: f32| (value * 255.0 + y).clamp(0.0, 255.0) / 255.0;
                         |value: f32, y: f32| value.mul_add(255.0, y).clamp(0.0, 255.0) / 255.0;
 
+                    let color = self.state.color;
+
                     if cursor.is_over(red_bar_bounds) {
-                        self.state.color = Color {
-                            r: move_value(self.state.color.r, *y),
-                            ..self.state.color
-                        };
+                        self.state.set_color(Color {
+                            r: move_value(color.r, *y),
+                            ..color
+                        });
                         color_changed = true;
                     }
                     if cursor.is_over(green_bar_bounds) {
-                        self.state.color = Color {
-                            g: move_value(self.state.color.g, *y),
-                            ..self.state.color
-                        };
+                        self.state.set_color(Color {
+                            g: move_value(color.g, *y),
+                            ..color
+                        });
                         color_changed = true;
                     }
                     if cursor.is_over(blue_bar_bounds) {
-                        self.state.color = Color {
-                            b: move_value(self.state.color.b, *y),
-                            ..self.state.color
-                        };
+                        self.state.set_color(Color {
+                            b: move_value(color.b, *y),
+                            ..color
+                        });
                         color_changed = true;
                     }
                     if cursor.is_over(alpha_bar_bounds) {
-                        self.state.color = Color {
-                            a: move_value(self.state.color.a, *y),
-                            ..self.state.color
-                        };
+                        self.state.set_color(Color {
+                            a: move_value(color.a, *y),
+                            ..color
+                        });
                         color_changed = true;
                     }
                 }
@@ -369,52 +332,16 @@ where
             _ => {}
         }
 
-        let calc_percentage = |bounds: Rectangle, cursor_position: Point| {
-            (cursor_position.x.max(0.0) / bounds.width).min(1.0)
+        let dragged = match self.state.color_bar_dragged {
+            ColorBarDragged::Red => Some(red_bar_bounds),
+            ColorBarDragged::Green => Some(green_bar_bounds),
+            ColorBarDragged::Blue => Some(blue_bar_bounds),
+            ColorBarDragged::Alpha => Some(alpha_bar_bounds),
+            _ => None,
         };
 
-        match self.state.color_bar_dragged {
-            ColorBarDragged::Red => {
-                self.state.color = Color {
-                    r: cursor
-                        .position_in(red_bar_bounds)
-                        .map(|position| calc_percentage(red_bar_bounds, position))
-                        .unwrap_or_default(),
-                    ..self.state.color
-                };
-                color_changed = true;
-            }
-            ColorBarDragged::Green => {
-                self.state.color = Color {
-                    g: cursor
-                        .position_in(green_bar_bounds)
-                        .map(|position| calc_percentage(green_bar_bounds, position))
-                        .unwrap_or_default(),
-                    ..self.state.color
-                };
-                color_changed = true;
-            }
-            ColorBarDragged::Blue => {
-                self.state.color = Color {
-                    b: cursor
-                        .position_in(blue_bar_bounds)
-                        .map(|position| calc_percentage(blue_bar_bounds, position))
-                        .unwrap_or_default(),
-                    ..self.state.color
-                };
-                color_changed = true;
-            }
-            ColorBarDragged::Alpha => {
-                self.state.color = Color {
-                    a: cursor
-                        .position_in(alpha_bar_bounds)
-                        .map(|position| calc_percentage(alpha_bar_bounds, position))
-                        .unwrap_or_default(),
-                    ..self.state.color
-                };
-                color_changed = true;
-            }
-            _ => {}
+        if let Some(bounds) = dragged {
+            color_changed |= self.state.drag(cursor, bounds);
         }
 
         if color_changed {
@@ -422,6 +349,9 @@ where
             if let Some(on_color_change) = self.on_color_change {
                 shell.publish(on_color_change(self.state.color));
             }
+        }
+
+        if color_changed || dragged.is_some() {
             event::Status::Captured
         } else {
             event::Status::Ignored
@@ -446,8 +376,7 @@ where
                 // TODO: maybe place this better
                 self.clear_cache();
             } else {
-                let sat_value_handle = |key_code: &keyboard::Key, color: &mut Color| {
-                    let mut hsv_color: Hsv = (*color).into();
+                let sat_value_handle = |key_code: &keyboard::Key, hsv_color: &mut Hsv| {
                     let mut status = event::Status::Ignored;
 
                     match key_code {
@@ -473,15 +402,10 @@ where
                     hsv_color.saturation = hsv_color.saturation.clamp(0.0, 1.0);
                     hsv_color.value = hsv_color.value.clamp(0.0, 1.0);
 
-                    *color = Color {
-                        a: color.a,
-                        ..hsv_color.into()
-                    };
                     status
                 };
 
-                let hue_handle = |key_code: &keyboard::Key, color: &mut Color| {
-                    let mut hsv_color: Hsv = (*color).into();
+                let hue_handle = |key_code: &keyboard::Key, hsv_color: &mut Hsv| {
                     let mut status = event::Status::Ignored;
 
                     let mut value = i32::from(hsv_color.hue);
@@ -503,11 +427,6 @@ where
                     }
 
                     hsv_color.hue = value.rem_euclid(360) as u16;
-
-                    *color = Color {
-                        a: color.a,
-                        ..hsv_color.into()
-                    };
 
                     status
                 };
@@ -537,12 +456,31 @@ where
                 };
 
                 match self.state.focus {
-                    Focus::SatValue => status = sat_value_handle(key, &mut self.state.color),
-                    Focus::Hue => status = hue_handle(key, &mut self.state.color),
-                    Focus::Red => status = rgba_bar_handle(key, &mut self.state.color.r),
-                    Focus::Green => status = rgba_bar_handle(key, &mut self.state.color.g),
-                    Focus::Blue => status = rgba_bar_handle(key, &mut self.state.color.b),
-                    Focus::Alpha => status = rgba_bar_handle(key, &mut self.state.color.a),
+                    Focus::SatValue | Focus::Hue => {
+                        let mut hsv = self.state.hsv;
+
+                        status = if self.state.focus == Focus::SatValue {
+                            sat_value_handle(key, &mut hsv)
+                        } else {
+                            hue_handle(key, &mut hsv)
+                        };
+
+                        if status == event::Status::Captured {
+                            self.state.set_hsv(hsv);
+                        }
+                    }
+                    Focus::Red | Focus::Green | Focus::Blue | Focus::Alpha => {
+                        let mut color = self.state.color;
+                        let value = match self.state.focus {
+                            Focus::Red => &mut color.r,
+                            Focus::Green => &mut color.g,
+                            Focus::Blue => &mut color.b,
+                            _ => &mut color.a,
+                        };
+
+                        status = rgba_bar_handle(key, value);
+                        self.state.set_color(color);
+                    }
                     _ => {}
                 }
 
@@ -1283,7 +1221,7 @@ fn hsv_color<Message, Theme>(
     Theme: style::color_picker::Catalog + iced_widget::button::Catalog + iced_widget::text::Catalog,
 {
     let mut hsv_color_children = layout.children();
-    let hsv_color: Hsv = color_picker.state.color.into();
+    let hsv_color = color_picker.state.hsv;
 
     let sat_value_layout = hsv_color_children
         .next()
@@ -1747,7 +1685,16 @@ fn hex_text(
 #[derive(Debug)]
 pub struct State {
     /// The selected color of the [`ColorPickerOverlay`].
+    ///
+    /// Set it with [`State::set_color`] or [`State::set_hsv`], which keep it
+    /// and [`State::hsv`] in step.
     pub(crate) color: Color,
+    /// The selected color in HSV, which the HSV area shows and changes.
+    ///
+    /// The picker keeps it, rather than computing it from [`State::color`],
+    /// because the hue of a gray and the saturation of black are lost in RGB,
+    /// and converting back and forth makes the hue drift.
+    pub(crate) hsv: Hsv,
     /// The color used to initialize [`ColorPickerOverlay`].
     pub(crate) initial_color: Color,
     /// The cache of the sat/value canvas of the [`ColorPickerOverlay`].
@@ -1768,9 +1715,74 @@ impl State {
     pub fn new(color: Color) -> Self {
         Self {
             color,
+            hsv: color.into(),
             initial_color: color,
             ..Self::default()
         }
+    }
+
+    /// Sets the color, and the HSV color from it when its red, green or blue
+    /// changed. The hue of a gray, and the saturation of black, are not in the
+    /// color, so they stay as they were.
+    pub(crate) fn set_color(&mut self, color: Color) {
+        if (color.r, color.g, color.b) != (self.color.r, self.color.g, self.color.b) {
+            let mut hsv = Hsv::from(color);
+
+            if hsv.value == 0.0 {
+                hsv.saturation = self.hsv.saturation;
+            }
+            if hsv.value == 0.0 || hsv.saturation == 0.0 {
+                hsv.hue = self.hsv.hue;
+            }
+
+            self.hsv = hsv;
+        }
+
+        self.color = color;
+    }
+
+    /// Sets the HSV color, and the color from it, which keeps its alpha.
+    pub(crate) fn set_hsv(&mut self, hsv: Hsv) {
+        self.hsv = hsv;
+        self.color = Color {
+            a: self.color.a,
+            ..hsv.into()
+        };
+    }
+
+    /// Sets the dragged area of the picker, whose bounds are given, to where
+    /// the cursor is. Past an edge of the area, the cursor counts as on that
+    /// edge, so the ends of every range can be reached. Without a cursor
+    /// position, nothing changes.
+    ///
+    /// Returns whether the color changed.
+    pub(crate) fn drag(&mut self, cursor: Cursor, bounds: Rectangle) -> bool {
+        let Some(position) = cursor.position() else {
+            return false;
+        };
+
+        let x = ((position.x - bounds.x) / bounds.width).clamp(0.0, 1.0);
+        let y = ((position.y - bounds.y) / bounds.height).clamp(0.0, 1.0);
+        let (color, hsv) = (self.color, self.hsv);
+
+        match self.color_bar_dragged {
+            ColorBarDragged::SatValue => self.set_hsv(Hsv {
+                saturation: x,
+                value: y,
+                ..hsv
+            }),
+            ColorBarDragged::Hue => self.set_hsv(Hsv {
+                hue: (x * 360.0) as u16,
+                ..hsv
+            }),
+            ColorBarDragged::Red => self.set_color(Color { r: x, ..color }),
+            ColorBarDragged::Green => self.set_color(Color { g: x, ..color }),
+            ColorBarDragged::Blue => self.set_color(Color { b: x, ..color }),
+            ColorBarDragged::Alpha => self.set_color(Color { a: x, ..color }),
+            ColorBarDragged::None => {}
+        }
+
+        self.color != color || self.hsv != hsv
     }
 
     /// Reset cached canvas when internal state is modified.
@@ -1785,7 +1797,7 @@ impl State {
     /// Synchronize the color with an externally provided value.
     pub(crate) fn force_synchronize(&mut self, color: Color) {
         self.initial_color = color;
-        self.color = color;
+        self.set_color(color);
         self.clear_cache();
     }
 }
@@ -1795,6 +1807,7 @@ impl Default for State {
         let default_color = Color::from_rgb(0.5, 0.25, 0.25);
         Self {
             color: default_color,
+            hsv: default_color.into(),
             initial_color: default_color,
             sat_value_canvas_cache: canvas::Cache::default(),
             hue_canvas_cache: canvas::Cache::default(),
@@ -1930,5 +1943,147 @@ impl Focus {
             Self::Cancel => Self::Alpha,
             Self::Submit => Self::Cancel,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bounds of the dragged area in these tests.
+    const BOUNDS: Rectangle = Rectangle {
+        x: 10.0,
+        y: 10.0,
+        width: 100.0,
+        height: 50.0,
+    };
+
+    /// A state dragging the given area, with the given HSV color.
+    fn dragging(area: ColorBarDragged, hsv: Hsv) -> State {
+        let mut state = State::default();
+        state.set_hsv(hsv);
+        state.color_bar_dragged = area;
+        state
+    }
+
+    /// The cursor at the given position.
+    fn at(x: f32, y: f32) -> Cursor {
+        Cursor::Available(Point::new(x, y))
+    }
+
+    #[test]
+    fn dragging_past_the_right_edge_selects_the_maximum() {
+        let mut state = dragging(ColorBarDragged::Red, Hsv::from_hsv(0, 0.0, 0.0));
+
+        assert!(state.drag(at(500.0, 20.0), BOUNDS));
+
+        assert_eq!(state.color, Color::from_rgb(1.0, 0.0, 0.0), "#FF0000");
+    }
+
+    #[test]
+    fn dragging_past_the_left_edge_selects_the_minimum() {
+        let mut state = dragging(ColorBarDragged::Green, Hsv::from_hsv(120, 1.0, 1.0));
+
+        assert!(state.drag(at(-500.0, 20.0), BOUNDS));
+
+        assert_eq!(state.color.g, 0.0);
+    }
+
+    #[test]
+    fn dragging_onto_the_right_edge_selects_the_maximum() {
+        let mut state = dragging(ColorBarDragged::Blue, Hsv::from_hsv(0, 0.0, 0.0));
+
+        let _ = state.drag(at(BOUNDS.x + BOUNDS.width, 20.0), BOUNDS);
+
+        assert_eq!(state.color.b, 1.0, "the right edge itself is the maximum");
+    }
+
+    #[test]
+    fn dragging_without_a_cursor_position_changes_nothing() {
+        let mut state = dragging(ColorBarDragged::Alpha, Hsv::from_hsv(0, 1.0, 1.0));
+        let color = state.color;
+
+        assert!(!state.drag(Cursor::Unavailable, BOUNDS));
+
+        assert_eq!(state.color, color);
+    }
+
+    #[test]
+    fn dragging_the_hue_past_the_right_edge_stays_at_the_edge() {
+        let mut state = dragging(ColorBarDragged::Hue, Hsv::from_hsv(180, 1.0, 1.0));
+
+        let _ = state.drag(at(500.0, 20.0), BOUNDS);
+
+        assert_eq!(state.hsv.hue, 360, "not back at the left edge");
+        assert_eq!(state.color, Color::from_rgb(1.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn dragging_the_saturation_and_value_past_the_corner_selects_both_maximums() {
+        let mut state = dragging(ColorBarDragged::SatValue, Hsv::from_hsv(120, 0.5, 0.5));
+
+        let _ = state.drag(at(500.0, 500.0), BOUNDS);
+
+        assert_eq!(state.hsv, Hsv::from_hsv(120, 1.0, 1.0));
+        assert_eq!(state.color, Color::from_rgb(0.0, 1.0, 0.0));
+    }
+
+    #[test]
+    fn a_gray_keeps_its_hue() {
+        let mut state = dragging(ColorBarDragged::SatValue, Hsv::from_hsv(200, 1.0, 1.0));
+
+        // All the way to the left: no saturation, so a gray.
+        let _ = state.drag(at(0.0, 500.0), BOUNDS);
+        assert_eq!(state.hsv.saturation, 0.0);
+
+        // And back: the hue is still there.
+        let _ = state.drag(at(500.0, 500.0), BOUNDS);
+        assert_eq!(state.hsv, Hsv::from_hsv(200, 1.0, 1.0));
+    }
+
+    #[test]
+    fn black_keeps_its_hue_and_saturation() {
+        let mut state = State::default();
+        state.set_hsv(Hsv::from_hsv(200, 0.8, 0.5));
+
+        state.set_color(Color::BLACK);
+
+        assert_eq!(state.hsv, Hsv::from_hsv(200, 0.8, 0.0));
+    }
+
+    #[test]
+    fn the_hue_does_not_drift_while_dragging_the_saturation() {
+        let mut state = dragging(ColorBarDragged::SatValue, Hsv::from_hsv(200, 0.5, 0.5));
+
+        for step in 0..100 {
+            let _ = state.drag(at(10.0 + step as f32, 10.0 + (step % 50) as f32), BOUNDS);
+        }
+
+        assert_eq!(state.hsv.hue, 200);
+    }
+
+    #[test]
+    fn changing_only_the_alpha_keeps_the_hsv_color() {
+        let mut state = State::default();
+        let hsv = Hsv::from_hsv(123, 0.4, 0.6);
+        state.set_hsv(hsv);
+
+        state.set_color(Color {
+            a: 0.5,
+            ..state.color
+        });
+
+        assert_eq!(state.hsv, hsv);
+        assert_eq!(state.color.a, 0.5);
+    }
+
+    #[test]
+    fn changing_the_red_updates_the_hsv_color() {
+        let mut state = State::default();
+        state.set_hsv(Hsv::from_hsv(0, 0.0, 0.0));
+
+        state.set_color(Color::from_rgb(1.0, 0.0, 0.0));
+
+        assert_eq!(state.hsv, Hsv::from_hsv(0, 1.0, 1.0));
     }
 }

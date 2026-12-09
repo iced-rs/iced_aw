@@ -1501,3 +1501,174 @@ fn context_menu_left_button_release_closes_menu() -> Result<(), Error> {
 
     Ok(())
 }
+
+// ============================================================================
+// Transformed children (https://github.com/iced-rs/iced_aw/issues/439)
+// ============================================================================
+
+/// Right clicks the center of the widget with the given text, moved by the
+/// given offset, and tells whether the menu opened.
+fn right_click_opens_menu(
+    underlay: impl Fn() -> iced::Element<'static, Message> + 'static,
+    text: &str,
+    offset: iced::Vector,
+) -> bool {
+    let (app, _) =
+        App::new(move || ContextMenu::new(underlay(), || Text::new("Menu Item").boxed()).boxed());
+    let mut ui = simulator(&app);
+
+    let center = ui
+        .find(text)
+        .expect("the underlay is found")
+        .visible_bounds()
+        .expect("the underlay is visible")
+        .center()
+        + offset;
+    ui.point_at(center);
+    simulate_right_click_at(&mut ui, center.x, center.y);
+
+    ui.find("Menu Item").is_ok()
+}
+
+#[test]
+fn context_menu_opens_on_an_untransformed_float() {
+    assert!(right_click_opens_menu(
+        || iced_widget::float(create_button("Float", Message::Other)).boxed(),
+        "Float",
+        iced::Vector::ZERO,
+    ));
+}
+
+#[test]
+fn context_menu_opens_on_a_scaled_float() {
+    assert!(right_click_opens_menu(
+        || {
+            iced_widget::float(create_button("Zoomed", Message::Other))
+                .scale(1.1)
+                .boxed()
+        },
+        "Zoomed",
+        iced::Vector::ZERO,
+    ));
+}
+
+#[test]
+fn context_menu_opens_on_a_translated_float() {
+    // The button is drawn 200 pixels right of where it is laid out, so it is
+    // clicked there.
+    assert!(right_click_opens_menu(
+        || {
+            iced_widget::float(create_button("Moved", Message::Other))
+                .translate(|_, _| iced::Vector::new(200.0, 0.0))
+                .boxed()
+        },
+        "Moved",
+        iced::Vector::new(200.0, 0.0),
+    ));
+}
+
+#[test]
+fn context_menu_keeps_a_transformed_child_while_open() {
+    // While the menu is open, a scaled child still takes clicks, so it is
+    // still there to be drawn too. The menu is forced open at the top left
+    // corner, so the child is moved away from it.
+    let (app, _) = App::new(|| {
+        let underlay = iced_widget::container(
+            iced_widget::float(create_button("Zoomed", Message::Action1)).scale(1.5),
+        )
+        .padding(200);
+        ContextMenu::new(underlay, || Text::new("Menu Item").boxed())
+            .open(true)
+            .boxed()
+    });
+    let mut ui = simulator(&app);
+    assert!(ui.find("Menu Item").is_ok(), "the menu is open");
+
+    let center = ui
+        .find("Zoomed")
+        .expect("the child is found")
+        .visible_bounds()
+        .expect("the child is visible")
+        .center();
+    ui.point_at(center);
+    simulate_left_click_at(&mut ui, center.x, center.y);
+    ui.simulate([iced::Event::Mouse(iced_core::mouse::Event::ButtonReleased(
+        iced_core::mouse::Button::Left,
+    ))]);
+
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::Action1]);
+}
+
+/// A context menu over a large button, scaled with a `float`, whose menu has a
+/// button too.
+fn context_menu_over_a_large_float() -> iced::Element<'static, Message> {
+    let underlay = iced_widget::float(
+        button(Text::new("Zoomed"))
+            .width(600)
+            .height(400)
+            .on_press(Message::Other),
+    )
+    .scale(1.1);
+
+    ContextMenu::new(underlay, || {
+        create_button("Choice", Message::Action2).boxed()
+    })
+    .boxed()
+}
+
+/// Right clicks at the given position.
+fn right_click(ui: &mut iced_test::Simulator<'_, Message>, position: iced::Point) {
+    ui.point_at(position);
+    simulate_right_click_at(ui, position.x, position.y);
+}
+
+/// The bounds of the menu button.
+fn choice_bounds(ui: &mut iced_test::Simulator<'_, Message>) -> iced::Rectangle {
+    ui.find("Choice")
+        .expect("the menu is open")
+        .visible_bounds()
+        .expect("the menu is visible")
+}
+
+#[test]
+fn context_menu_stays_when_its_menu_is_right_clicked_over_a_float() {
+    let (app, _) = App::new(context_menu_over_a_large_float);
+    let mut ui = simulator(&app);
+
+    right_click(&mut ui, iced::Point::new(300.0, 200.0));
+    let opened = choice_bounds(&mut ui);
+
+    right_click(&mut ui, opened.center());
+
+    assert_eq!(choice_bounds(&mut ui), opened, "the menu did not move");
+}
+
+#[test]
+fn context_menu_moves_when_a_float_is_right_clicked_again() {
+    let (app, _) = App::new(context_menu_over_a_large_float);
+    let mut ui = simulator(&app);
+
+    right_click(&mut ui, iced::Point::new(300.0, 200.0));
+    let opened = choice_bounds(&mut ui);
+
+    right_click(&mut ui, iced::Point::new(100.0, 100.0));
+    let moved = choice_bounds(&mut ui);
+
+    assert_eq!(moved.x, opened.x - 200.0);
+    assert_eq!(moved.y, opened.y - 100.0);
+}
+
+#[test]
+fn context_menu_items_over_a_float_do_not_click_it() {
+    let (app, _) = App::new(context_menu_over_a_large_float);
+    let mut ui = simulator(&app);
+
+    right_click(&mut ui, iced::Point::new(300.0, 200.0));
+    let _ = ui.click("Choice").expect("the menu button is clicked");
+
+    assert_eq!(
+        ui.into_messages().collect::<Vec<_>>(),
+        [Message::Action2],
+        "only the menu button was clicked"
+    );
+}
