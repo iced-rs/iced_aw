@@ -2,7 +2,6 @@
 //!
 //! *This API requires the following crate features to be activated: `time_picker`*
 #![allow(clippy::doc_markdown)]
-use super::{Status, StyleFn};
 use iced_core::{Background, Color, Theme};
 
 /// The style of a [`TimePicker`](crate::widget::TimePicker).
@@ -44,6 +43,22 @@ pub struct Style {
     pub clock_hand_width: f32,
 }
 
+/// The possible statuses of a [`TimePicker`](crate::widget::time_picker::TimePicker).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Status {
+    /// The default state.
+    Active,
+    /// The item is selected.
+    Selected,
+    /// The mouse is over it.
+    Hovered,
+    /// It has keyboard focus.
+    Focused,
+}
+
+/// A styling function for a [`TimePicker`](crate::widget::time_picker::TimePicker).
+pub type StyleFn<'a, Theme> = Box<dyn Fn(&Theme, Status) -> Style + 'a>;
+
 /// The Catalog of a [`TimePicker`](crate::widget::TimePicker).
 pub trait Catalog {
     ///Style for the trait to use.
@@ -57,7 +72,7 @@ pub trait Catalog {
 }
 
 impl Catalog for Theme {
-    type Class<'a> = StyleFn<'a, Self, Style>;
+    type Class<'a> = StyleFn<'a, Self>;
 
     fn default<'a>() -> Self::Class<'a> {
         Box::new(primary)
@@ -102,7 +117,7 @@ pub fn primary(theme: &Theme, status: Status) -> Style {
             clock_number_background: palette.primary.strong.color,
             ..base
         },
-        _ => base,
+        Status::Active => base,
     }
 }
 
@@ -147,16 +162,6 @@ mod tests {
     fn primary_theme_selected() {
         let theme = Theme::TokyoNight;
         let style = primary(&theme, Status::Selected);
-
-        assert!(matches!(style.background, Background::Color(_)));
-        assert_eq!(style.border_radius, 15.0);
-        assert_eq!(style.border_width, 1.0);
-    }
-
-    #[test]
-    fn primary_theme_disabled() {
-        let theme = Theme::TokyoNight;
-        let style = primary(&theme, Status::Disabled);
 
         assert!(matches!(style.background, Background::Color(_)));
         assert_eq!(style.border_radius, 15.0);
@@ -250,26 +255,6 @@ mod tests {
         assert_eq!(style.clock_dots_color, [0.87, 0.87, 0.87].into());
         assert_eq!(style.clock_hand_color, [0.87, 0.87, 0.87].into());
         assert_eq!(style.clock_hand_width, 3.0);
-    }
-
-    #[test]
-    fn non_interactive_statuses_use_base_style() {
-        let theme = Theme::TokyoNight;
-        let active_style = primary(&theme, Status::Active);
-        let disabled_style = primary(&theme, Status::Disabled);
-
-        // Non-interactive statuses should have the same style
-        assert_eq!(active_style.background, disabled_style.background);
-        assert_eq!(active_style.border_color, disabled_style.border_color);
-        assert_eq!(active_style.text_color, disabled_style.text_color);
-        assert_eq!(
-            active_style.clock_number_color,
-            disabled_style.clock_number_color
-        );
-        assert_eq!(
-            active_style.clock_number_background,
-            disabled_style.clock_number_background
-        );
     }
 
     #[test]

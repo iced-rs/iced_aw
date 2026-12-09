@@ -1,17 +1,23 @@
+#[path = "shared/screenshot.rs"]
+mod screenshot;
 use iced::Length;
+use iced::Widget as _;
 use iced_aw::{Menu, MenuBar, menu, menu_items};
 use iced_widget::{button, container, text};
 
 #[derive(Default)]
 pub struct App;
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub enum Message {
     NoOp,
 }
 
 pub fn main() -> iced::Result {
-    iced::application(App::default, App::update, App::view).run()
+    screenshot::run(
+        iced::application(App::default, App::update, App::view),
+        &[screenshot::Step::Tap("File")],
+    )
 }
 
 impl App {
@@ -49,6 +55,6 @@ impl App {
         ))
         .draw_path(menu::DrawPath::Backdrop);
 
-        menu_bar.into()
+        menu_bar.boxed()
     }
 }

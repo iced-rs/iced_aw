@@ -9,6 +9,8 @@
 #[macro_use]
 mod common;
 
+use iced::Widget as _;
+
 use iced::event::Status;
 use iced::mouse::Button;
 use iced::{Element, Event, Length, Point};
@@ -58,13 +60,13 @@ impl StatefulSlideBarApp {
     }
 
     fn view(&self) -> Element<'_, Message> {
-        SlideBar::new(0..=100, self.value, Message::Changed).into()
+        SlideBar::new(0..=100, self.value, Message::Changed).boxed()
     }
 
     fn view_with_release(&self) -> Element<'_, Message> {
         SlideBar::new(0..=100, self.value, Message::Changed)
             .on_release(Message::Released)
-            .into()
+            .boxed()
     }
 
     fn messages_received(&self) -> Vec<Message> {
@@ -78,7 +80,7 @@ impl StatefulSlideBarApp {
 
 #[test]
 fn slide_bar_renders_with_defaults() {
-    run_test(|| SlideBar::new(0..=100, 50, Message::Changed).into());
+    run_test(|| SlideBar::new(0..=100, 50, Message::Changed).boxed());
 }
 
 #[test]
@@ -86,7 +88,7 @@ fn slide_bar_renders_with_custom_width() {
     run_test(|| {
         SlideBar::new(0..=100, 50, Message::Changed)
             .width(Length::Fixed(300.0))
-            .into()
+            .boxed()
     });
 }
 
@@ -95,7 +97,7 @@ fn slide_bar_renders_with_custom_height() {
     run_test(|| {
         SlideBar::new(0..=100, 50, Message::Changed)
             .height(Some(Length::Fixed(50.0)))
-            .into()
+            .boxed()
     });
 }
 
@@ -104,7 +106,7 @@ fn slide_bar_renders_with_step() {
     run_test(|| {
         SlideBar::new(0u32..=100, 50, Message::Changed)
             .step(10u32)
-            .into()
+            .boxed()
     });
 }
 
@@ -113,7 +115,7 @@ fn slide_bar_renders_with_on_release() {
     run_test(|| {
         SlideBar::new(0..=100, 50, Message::Changed)
             .on_release(Message::Released)
-            .into()
+            .boxed()
     });
 }
 
@@ -123,24 +125,24 @@ fn slide_bar_renders_with_on_release() {
 
 #[test]
 fn slide_bar_different_ranges() {
-    run_test(|| SlideBar::new(0..=100, 50, Message::Changed).into());
-    run_test(|| SlideBar::new(10..=50, 30, Message::Changed).into());
-    run_test(|| SlideBar::new(0..=10, 5, Message::Changed).into());
+    run_test(|| SlideBar::new(0..=100, 50, Message::Changed).boxed());
+    run_test(|| SlideBar::new(10..=50, 30, Message::Changed).boxed());
+    run_test(|| SlideBar::new(0..=10, 5, Message::Changed).boxed());
 }
 
 #[test]
 fn slide_bar_value_at_start() {
-    run_test(|| SlideBar::new(0..=100, 0, Message::Changed).into());
+    run_test(|| SlideBar::new(0..=100, 0, Message::Changed).boxed());
 }
 
 #[test]
 fn slide_bar_value_at_end() {
-    run_test(|| SlideBar::new(0..=100, 100, Message::Changed).into());
+    run_test(|| SlideBar::new(0..=100, 100, Message::Changed).boxed());
 }
 
 #[test]
 fn slide_bar_value_in_middle() {
-    run_test(|| SlideBar::new(0..=100, 50, Message::Changed).into());
+    run_test(|| SlideBar::new(0..=100, 50, Message::Changed).boxed());
 }
 
 // ============================================================================
@@ -211,7 +213,7 @@ fn slide_bar_on_release_message() -> Result<(), Error> {
 fn slide_bar_operate_method_works() -> Result<(), Error> {
     // This test verifies that the operate() method is properly implemented
     // and the widget can be created without errors
-    let (app, _) = App::new(|| SlideBar::new(0..=100, 50, Message::Changed).into());
+    let (app, _) = App::new(|| SlideBar::new(0..=100, 50, Message::Changed).boxed());
 
     // Creating a simulator exercises the operate() method through the widget tree
     let _ui = simulator(&app);
@@ -247,7 +249,7 @@ fn slide_bar_with_all_options() {
             .height(Some(Length::Fixed(40.0)))
             .step(5u32)
             .on_release(Message::Released)
-            .into()
+            .boxed()
     });
 }
 
@@ -425,22 +427,22 @@ fn slide_bar_multiple_drag_movements() -> Result<(), Error> {
 
 #[test]
 fn slide_bar_minimum_value() {
-    run_test(|| SlideBar::new(0..=100, 0, Message::Changed).into());
+    run_test(|| SlideBar::new(0..=100, 0, Message::Changed).boxed());
 }
 
 #[test]
 fn slide_bar_maximum_value() {
-    run_test(|| SlideBar::new(0..=100, 100, Message::Changed).into());
+    run_test(|| SlideBar::new(0..=100, 100, Message::Changed).boxed());
 }
 
 #[test]
 fn slide_bar_single_value_range() {
-    run_test(|| SlideBar::new(50..=50, 50, Message::Changed).into());
+    run_test(|| SlideBar::new(50..=50, 50, Message::Changed).boxed());
 }
 
 #[test]
 fn slide_bar_with_negative_range() {
-    run_test(|| SlideBar::new(-100..=100, 0, |v: i32| Message::Changed(v as u32)).into());
+    run_test(|| SlideBar::new(-100..=100, 0, |v: i32| Message::Changed(v as u32)).boxed());
 }
 
 #[test]
@@ -449,6 +451,6 @@ fn slide_bar_with_float_values() {
         SlideBar::new(0.0..=1.0, 0.5, |v: f32| {
             Message::Changed((v * 100.0) as u32)
         })
-        .into()
+        .boxed()
     });
 }

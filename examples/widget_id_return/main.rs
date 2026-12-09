@@ -2,6 +2,9 @@
 //
 // It was written by Andrew Wheeler <genusistimelord@gmail.com>
 
+#[path = "../shared/screenshot.rs"]
+mod screenshot;
+use iced::Widget;
 use iced::{
     Alignment, Element, Length,
     widget::{Column, Container, Row, Text},
@@ -27,13 +30,14 @@ pub enum Message {
 }
 
 fn main() -> iced::Result {
-    iced::application(
+    let application = iced::application(
         NumberInputDemo::default,
         NumberInputDemo::update,
         NumberInputDemo::view,
     )
-    .font(ICED_AW_FONT_BYTES)
-    .run()
+    .fonts([ICED_AW_FONT_BYTES]);
+
+    screenshot::run(application, &[])
 }
 
 mod numberinput;
@@ -56,8 +60,9 @@ impl NumberInputDemo {
                 Row::new()
                     .spacing(10)
                     .align_y(Alignment::Center)
-                    .push(lb_minute)
-                    .push(txt_minute),
+                    .push(lb_minute.boxed())
+                    .push(txt_minute)
+                    .boxed(),
             );
         }
 
@@ -66,6 +71,6 @@ impl NumberInputDemo {
             .height(Length::Fill)
             .center_x(Length::Fill)
             .center_y(Length::Fill)
-            .into()
+            .boxed()
     }
 }

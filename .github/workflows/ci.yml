@@ -1,0 +1,182 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # paths-filter reads the files a pull request changes from the API.
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # A new push to a pull request replaces its old run; runs on main all finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+# The Linux jobs run in the `redhawk76/rust:stable` image: Debian with the
+# stable toolchain, clippy, rustfmt and Node. Windows and macOS have no
+# containers, so they install Rust themselves.
+
+jobs:
+  # Which checks a pull request needs. One that only touches the README,
+  # images or the changelog skips the Rust checks, and the "All checks pass"
+  # job still passes. Every other event checks everything.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ github.event_name != 'pull_request' || steps.filter.outputs.rust == 'true' }}
+      nix: ${{ github.event_name == 'pull_request' && steps.filter.outputs.nix == 'true' }}
+    steps:
+      - uses: dorny/paths-filter@v4
+        id: filter
+        if: github.event_name == 'pull_request'
+        with:
+          filters: |
+            rust:
+              - 'src/**'
+              - 'tests/**'
+              - 'examples/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - '.cargo/**'
+              - 'font.ttf'
+              - '.github/workflows/ci.yml'
+            nix:
+              - 'flake.nix'
+              - 'flake.lock'
+              - '.github/workflows/ci.yml'
+
+  format:
+    name: Format
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    container: redhawk76/rust:stable
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check format
+        run: cargo fmt --all -- --check
+
+  clippy:
+    name: Clippy
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    container: redhawk76/rust:stable
+    steps:
+      - uses: actions/checkout@v6
+      - uses: Swatinem/rust-cache@v2
+      - name: Lint every feature, test and example
+        run: cargo clippy --all-features --all-targets -- -D warnings
+      - name: Lint without features
+        run: cargo clippy --all-targets -- -D warnings
+
+  features:
+    name: Features
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    container: redhawk76/rust:stable
+    steps:
+      - uses: actions/checkout@v6
+      - uses: Swatinem/rust-cache@v2
+      - name: Lint each feature on its own
+        shell: bash
+        run: |
+          features=$(cargo metadata --no-deps --format-version 1 \
+            | node -e 'let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => console.log(Object.keys(JSON.parse(s).packages[0].features).join("\n")))')
+          test -n "$features"
+          for feature in $features; do
+            echo "::group::$feature"
+            cargo clippy --lib --no-default-features --features "$feature" -- -D warnings
+            echo "::endgroup::"
+          done
+
+  docs:
+    name: Docs
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    container: redhawk76/rust:stable
+    steps:
+      - uses: actions/checkout@v6
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the documentation
+        run: cargo doc --all-features --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  test-linux:
+    name: Test (ubuntu-latest)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    container: redhawk76/rust:stable
+    steps:
+      - uses: actions/checkout@v6
+      - uses: Swatinem/rust-cache@v2
+      - name: Run tests
+        run: cargo test --workspace --all-features --lib --tests --bins
+
+  test:
+    name: Test (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: hecrj/setup-rust-action@v2
+        with:
+          rust-version: stable
+      - uses: actions/checkout@v6
+      - uses: Swatinem/rust-cache@v2
+      - name: Run tests
+        run: cargo test --workspace --all-features --lib --tests --bins
+
+  # Builds the dev shell when a pull request changes the flake. Main is built,
+  # and pushed to the cache, by the Cachix workflow.
+  nix:
+    name: Nix dev shell
+    needs: changes
+    if: needs.changes.outputs.nix == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            accept-flake-config = true
+      - uses: cachix/cachix-action@v16
+        with:
+          name: iced-aw
+          # Pushes are skipped on forks, where the token is unavailable.
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Build the dev shell
+        run: nix develop --impure --accept-flake-config --command true
+
+  # The one check to require before merging. It fails when a check above
+  # fails or is cancelled, and passes when they pass or were not needed.
+  result:
+    name: All checks pass
+    if: always()
+    needs: [changes, format, clippy, features, docs, test-linux, test, nix]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the results
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS"
+          exit 1

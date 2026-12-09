@@ -2,6 +2,9 @@
 //
 // It was written by Andrew Wheeler <genusistimelord@gmail.com>
 
+#[path = "shared/screenshot.rs"]
+mod screenshot;
+use iced::Widget as _;
 use iced::{
     Element, Length,
     widget::{Column, Container, Text},
@@ -10,14 +13,15 @@ use iced::{
 use iced_aw::{ICED_AW_FONT_BYTES, SlideBar};
 
 fn main() -> iced::Result {
-    iced::application(
+    let application = iced::application(
         SlideBarExample::default,
         SlideBarExample::update,
         SlideBarExample::view,
     )
     .title(SlideBarExample::title)
-    .font(ICED_AW_FONT_BYTES)
-    .run()
+    .fonts([ICED_AW_FONT_BYTES]);
+
+    screenshot::run(application, &[screenshot::Step::ClickAt(537.0, 400.0)])
 }
 
 #[derive(Debug, Clone)]
@@ -49,14 +53,15 @@ impl SlideBarExample {
                 Text::new(format!("Value is {}", self.value))
                     .width(Length::Fill)
                     .align_y(iced::alignment::Vertical::Center)
-                    .align_x(iced::alignment::Horizontal::Center),
+                    .align_x(iced::alignment::Horizontal::Center)
+                    .boxed(),
             )
-            .push(bar)
+            .push(bar.boxed())
             .align_x(iced::Alignment::Center);
 
         Container::new(content_all)
             .center_x(Length::Fill)
             .center_y(Length::Fill)
-            .into()
+            .boxed()
     }
 }

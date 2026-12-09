@@ -1,5 +1,4 @@
 //! Change the appearance of menu bars and their menus.
-use super::{Status, StyleFn};
 use iced_core::{Background, Border, Color, Shadow, Theme, Vector};
 
 /// The appearance of a menu bar and its menus.
@@ -54,6 +53,9 @@ impl std::default::Default for Style {
     }
 }
 
+/// A styling function for a [`MenuBar`](crate::widget::menu::MenuBar).
+pub type StyleFn<'a, Theme> = Box<dyn Fn(&Theme) -> Style + 'a>;
+
 /// The Catalog of a [`Menu`](crate::widget::menu::Menu).
 pub trait Catalog {
     ///Style for the trait to use.
@@ -62,25 +64,25 @@ pub trait Catalog {
     /// The default class produced by the [`Catalog`].
     fn default<'a>() -> Self::Class<'a>;
 
-    /// The [`Style`] of a class with the given status.
-    fn style(&self, class: &Self::Class<'_>, status: Status) -> Style;
+    /// The [`Style`] of a class.
+    fn style(&self, class: &Self::Class<'_>) -> Style;
 }
 
 impl Catalog for Theme {
-    type Class<'a> = StyleFn<'a, Self, Style>;
+    type Class<'a> = StyleFn<'a, Self>;
 
     fn default<'a>() -> Self::Class<'a> {
         Box::new(primary)
     }
 
-    fn style(&self, class: &Self::Class<'_>, status: Status) -> Style {
-        class(self, status)
+    fn style(&self, class: &Self::Class<'_>) -> Style {
+        class(self)
     }
 }
 
 /// The primary theme of a [`Menu`](crate::widget::menu::Menu).
 #[must_use]
-pub fn primary(theme: &Theme, _status: Status) -> Style {
+pub fn primary(theme: &Theme) -> Style {
     let palette = theme.palette();
 
     Style {
@@ -125,17 +127,13 @@ mod tests {
         assert_eq!(style.menu_shadow.blur_radius, 10.0);
         assert_eq!(style.menu_shadow.offset, Vector::ZERO);
 
-        // Verify shadow color has transparency
-        if let Background::Color(color) = style.bar_background {
-            // Just verify it exists
-            let _ = color;
-        }
+        assert!(matches!(style.bar_background, Background::Color(_)));
     }
 
     #[test]
     fn primary_theme_active() {
         let theme = Theme::TokyoNight;
-        let style = primary(&theme, Status::Active);
+        let style = primary(&theme);
 
         assert!(matches!(style.bar_background, Background::Color(_)));
         assert!(matches!(style.menu_background, Background::Color(_)));
@@ -145,7 +143,7 @@ mod tests {
     #[test]
     fn primary_theme_hovered() {
         let theme = Theme::TokyoNight;
-        let style = primary(&theme, Status::Hovered);
+        let style = primary(&theme);
 
         assert!(matches!(style.bar_background, Background::Color(_)));
         assert!(matches!(style.menu_background, Background::Color(_)));
@@ -155,7 +153,7 @@ mod tests {
     #[test]
     fn primary_theme_disabled() {
         let theme = Theme::TokyoNight;
-        let style = primary(&theme, Status::Disabled);
+        let style = primary(&theme);
 
         assert!(matches!(style.bar_background, Background::Color(_)));
         assert!(matches!(style.menu_background, Background::Color(_)));
@@ -165,7 +163,7 @@ mod tests {
     #[test]
     fn primary_theme_focused() {
         let theme = Theme::TokyoNight;
-        let style = primary(&theme, Status::Focused);
+        let style = primary(&theme);
 
         assert!(matches!(style.bar_background, Background::Color(_)));
         assert!(matches!(style.menu_background, Background::Color(_)));
@@ -175,7 +173,7 @@ mod tests {
     #[test]
     fn primary_uses_default_borders_and_shadows() {
         let theme = Theme::TokyoNight;
-        let style = primary(&theme, Status::Active);
+        let style = primary(&theme);
         let default_style = Style::default();
 
         // Primary theme should use default borders
@@ -197,9 +195,9 @@ mod tests {
     #[test]
     fn status_does_not_affect_style() {
         let theme = Theme::TokyoNight;
-        let active_style = primary(&theme, Status::Active);
-        let hovered_style = primary(&theme, Status::Hovered);
-        let disabled_style = primary(&theme, Status::Disabled);
+        let active_style = primary(&theme);
+        let hovered_style = primary(&theme);
+        let disabled_style = primary(&theme);
 
         // All statuses should produce the same style
         assert_eq!(
@@ -229,7 +227,7 @@ mod tests {
     fn catalog_style() {
         let theme = Theme::TokyoNight;
         let class = <Theme as Catalog>::default();
-        let style = theme.style(&class, Status::Active);
+        let style = theme.style(&class);
 
         assert!(matches!(style.bar_background, Background::Color(_)));
         assert!(matches!(style.menu_background, Background::Color(_)));
@@ -241,9 +239,9 @@ mod tests {
         let theme = Theme::TokyoNight;
         let class = <Theme as Catalog>::default();
 
-        let active_style = theme.style(&class, Status::Active);
-        let hovered_style = theme.style(&class, Status::Hovered);
-        let disabled_style = theme.style(&class, Status::Disabled);
+        let active_style = theme.style(&class);
+        let hovered_style = theme.style(&class);
+        let disabled_style = theme.style(&class);
 
         assert!(matches!(active_style.bar_background, Background::Color(_)));
         assert!(matches!(hovered_style.bar_background, Background::Color(_)));
@@ -291,7 +289,7 @@ mod tests {
     #[test]
     fn all_backgrounds_are_colors() {
         let theme = Theme::TokyoNight;
-        let style = primary(&theme, Status::Active);
+        let style = primary(&theme);
 
         // All backgrounds should be Color variants
         assert!(matches!(style.bar_background, Background::Color(_)));

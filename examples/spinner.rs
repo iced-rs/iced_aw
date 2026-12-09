@@ -2,6 +2,9 @@
 //
 // This was written by Iohann Rabeson <irabeson42@gmail.com>
 
+#[path = "shared/screenshot.rs"]
+mod screenshot;
+use iced::Widget as _;
 use iced::widget::PickList;
 use iced::{
     Element, Length, Theme,
@@ -46,7 +49,7 @@ impl SpinnerExample {
             PickList::new(Some(&self.theme), Theme::ALL, Theme::to_string)
                 .on_select(Message::ThemeChanged),
         ]
-        .into()
+        .boxed()
     }
 
     fn theme(&self) -> Theme {
@@ -55,12 +58,13 @@ impl SpinnerExample {
 }
 
 fn main() -> iced::Result {
-    iced::application(
+    let application = iced::application(
         SpinnerExample::default,
         SpinnerExample::update,
         SpinnerExample::view,
     )
-    .font(ICED_AW_FONT_BYTES)
-    .theme(SpinnerExample::theme)
-    .run()
+    .fonts([ICED_AW_FONT_BYTES])
+    .theme(SpinnerExample::theme);
+
+    screenshot::run(application, &[])
 }

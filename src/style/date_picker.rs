@@ -1,7 +1,6 @@
 //! Use a date picker as an input element for picking dates.
 //!
 //! *This API requires the following crate features to be activated: `date_picker`*
-use super::{Status, StyleFn};
 use iced_core::{Background, Color, Theme};
 
 /// The appearance of a [`DatePicker`](crate::widget::DatePicker).
@@ -50,6 +49,22 @@ pub struct Style {
     pub button_font_size: Option<f32>,
 }
 
+/// The possible statuses of a [`DatePicker`](crate::widget::date_picker::DatePicker).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Status {
+    /// The default state.
+    Active,
+    /// The item is selected.
+    Selected,
+    /// The mouse is over it.
+    Hovered,
+    /// It has keyboard focus.
+    Focused,
+}
+
+/// A styling function for a [`DatePicker`](crate::widget::date_picker::DatePicker).
+pub type StyleFn<'a, Theme> = Box<dyn Fn(&Theme, Status) -> Style + 'a>;
+
 /// The Catalog of a [`DatePicker`](crate::widget::DatePicker).
 pub trait Catalog {
     ///Style for the trait to use.
@@ -63,7 +78,7 @@ pub trait Catalog {
 }
 
 impl Catalog for Theme {
-    type Class<'a> = StyleFn<'a, Self, Style>;
+    type Class<'a> = StyleFn<'a, Self>;
 
     fn default<'a>() -> Self::Class<'a> {
         Box::new(primary)
@@ -116,7 +131,7 @@ pub fn primary(theme: &Theme, status: Status) -> Style {
             border_color: Color::from_rgb(0.5, 0.5, 0.5),
             ..base
         },
-        _ => base,
+        Status::Active => base,
     }
 }
 
@@ -165,16 +180,6 @@ mod tests {
 
         assert!(matches!(style.background, Background::Color(_)));
         assert_eq!(style.border_color, Color::from_rgb(0.5, 0.5, 0.5));
-        assert_eq!(style.border_radius, 15.0);
-        assert_eq!(style.border_width, 1.0);
-    }
-
-    #[test]
-    fn primary_theme_disabled() {
-        let theme = Theme::TokyoNight;
-        let style = primary(&theme, Status::Disabled);
-
-        assert!(matches!(style.background, Background::Color(_)));
         assert_eq!(style.border_radius, 15.0);
         assert_eq!(style.border_width, 1.0);
     }

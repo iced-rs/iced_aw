@@ -4,11 +4,8 @@
 
 use crate::widget::InnerBounds;
 use iced_core::{
-    Background, Border, Color, Element, Layout, Length, Rectangle, Shadow, Size, Widget,
-    layout::{Limits, Node},
-    mouse::Cursor,
-    renderer,
-    widget::Tree,
+    Background, Border, Color, Layout, Length, Rectangle, Shadow, Size, Widget, layout, mouse,
+    renderer, widget::Tree,
 };
 
 /// A dummy widget that draws a quad
@@ -62,6 +59,8 @@ impl Default for Quad {
     }
 }
 
+impl iced_core::widget::Meta for Quad {}
+
 impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer> for Quad
 where
     Renderer: renderer::Renderer,
@@ -70,53 +69,42 @@ where
         Size::new(self.width, self.height)
     }
 
-    fn layout(&mut self, _tree: &mut Tree, _renderer: &Renderer, limits: &Limits) -> Node {
-        let limits = limits.width(self.width).height(self.height);
-        Node::new(limits.max())
+    fn layout(&mut self, tree: &mut Tree, _renderer: &Renderer, limits: &layout::Limits) {
+        tree.size = layout::atomic(limits, self.width, self.height);
     }
 
     fn draw(
         &self,
-        _state: &Tree,
+        _tree: &Tree,
         renderer: &mut Renderer,
         _theme: &Theme,
         _style: &renderer::Style,
-        layout: Layout<'_>,
-        _cursor: Cursor,
-        viewport: &Rectangle,
+        layout: Layout,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
-        if bounds.intersects(viewport) {
-            if let Some(b) = self.bg_color {
-                renderer.fill_quad(
-                    renderer::Quad {
-                        bounds,
-                        border: self.bg_border,
-                        shadow: self.bg_shadow,
-                        ..Default::default()
-                    },
-                    b,
-                );
-            }
+
+        if let Some(background) = self.bg_color {
             renderer.fill_quad(
                 renderer::Quad {
-                    bounds: self.inner_bounds.get_bounds(bounds),
-                    border: self.quad_border,
-                    shadow: self.quad_shadow,
-                    ..Default::default()
+                    bounds,
+                    border: self.bg_border,
+                    shadow: self.bg_shadow,
+                    ..renderer::Quad::default()
                 },
-                self.quad_color,
+                background,
             );
         }
-    }
-}
 
-impl<'a, Message, Theme, Renderer> From<Quad> for Element<'a, Message, Theme, Renderer>
-where
-    Renderer: 'a + renderer::Renderer,
-    Theme: 'a,
-{
-    fn from(value: Quad) -> Self {
-        Self::new(value)
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds: self.inner_bounds.get_bounds(bounds),
+                border: self.quad_border,
+                shadow: self.quad_shadow,
+                ..renderer::Quad::default()
+            },
+            self.quad_color,
+        );
     }
 }

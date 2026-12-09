@@ -2,25 +2,17 @@
 //!
 //! # Examples
 //!
-//! * `badge` (Author: Kaiden42 <gitlab@tinysn.com>)
-//! * `card` (Author: Kaiden42 <gitlab@tinysn.com>)
 //! * `color_picker` (Author: Kaiden42 <gitlab@tinysn.com>)
 //! * `context_menu` (Author: wiiznokes <wiiznokes2@gmail.com>)
 //! * `date_picker` (Author: Kaiden42 <gitlab@tinysn.com>)
 //! * `drop_down` (Author: wiiznokes <wiiznokes2@gmail.com>)
 //! * `menu`
 //! * `number_input` (Author: leang27 <52003343+leang27@users.noreply.github.com>)
-//! * `selection_list` (Author: Héctor Ramón Jiménez <hector0193@gmail.com> and Andrew Wheeler <genusistimelord@gmail.com>)
 //! * `side_bar` (Author: Kaiden42 <gitlab@tinysn.com> and Rizzen Yazston)
 //! * `slide_bar` (Author: Andrew Wheeler <genusistimelord@gmail.com>)
 //! * `spinner` (Author: Iohann Rabeson <irabeson42@gmail.com>)
-//! * `tab_bar` (Author: Kaiden42 <gitlab@tinysn.com>)
-//! * `tabs` (Author: Kaiden42 <gitlab@tinysn.com>)
 //! * `time_picker` (Author: Kaiden42 <gitlab@tinysn.com>)
-//! * `typed_input` (Author: Ultraxime <36888699+Ultraxime@users.noreply.github.com>)
 //! * `widget_id_return` (Author: Andrew Wheeler <genusistimelord@gmail.com>)
-//! * `wrap` (Author: owntime <yrainbxqc@gmail.com>)
-//! * `labeled_frame` (Author: JL710)
 #![deny(missing_docs)]
 #![deny(unused_results)]
 #![forbid(unsafe_code)]
@@ -72,26 +64,15 @@
 )]
 
 pub mod widget;
-#[deprecated(since = "0.9.4", note = "use `widget` instead")]
-pub use widget as widgets;
 
 pub mod core;
 pub mod style;
-pub use iced_fonts;
 
 /// Exports for all platforms that are not WASM32.
 mod platform {
     #[allow(unused_imports)]
     pub use crate::style;
     pub use crate::widget::helpers;
-
-    #[doc(no_inline)]
-    #[cfg(feature = "badge")]
-    pub use {crate::widget::badge, badge::Badge};
-
-    #[doc(no_inline)]
-    #[cfg(feature = "card")]
-    pub use {crate::widget::card, card::Card};
 
     #[doc(no_inline)]
     #[cfg(feature = "color_picker")]
@@ -102,38 +83,12 @@ mod platform {
     pub use {crate::widget::date_picker, date_picker::DatePicker};
 
     #[doc(no_inline)]
-    #[cfg(feature = "tab_bar")]
-    pub use {
-        crate::widget::tab_bar,
-        tab_bar::{TabBar, TabLabel},
-    };
-
-    #[doc(no_inline)]
-    #[cfg(feature = "tabs")]
-    pub use {
-        crate::widget::tabs,
-        tabs::{TabBarPosition, Tabs},
-    };
-
-    #[doc(no_inline)]
     #[cfg(feature = "time_picker")]
     pub use {crate::widget::time_picker, time_picker::TimePicker};
 
     #[doc(no_inline)]
-    #[cfg(feature = "wrap")]
-    pub use {crate::widget::wrap, wrap::Wrap, wrap::direction};
-
-    #[doc(no_inline)]
     #[cfg(feature = "number_input")]
     pub use {crate::widget::number_input, number_input::NumberInput};
-
-    #[doc(no_inline)]
-    #[cfg(feature = "typed_input")]
-    pub use {crate::widget::typed_input, typed_input::TypedInput};
-
-    #[doc(no_inline)]
-    #[cfg(feature = "selection_list")]
-    pub use {crate::widget::selection_list, selection_list::SelectionList};
 
     #[doc(no_inline)]
     #[cfg(feature = "menu")]
@@ -168,10 +123,56 @@ mod platform {
 pub use platform::*;
 
 use iced_core::Font;
-use iced_fonts::generate_icon_functions;
 
 /// Embedded font file. There a handfull of glyphs so no need to worry.
 pub const ICED_AW_FONT_BYTES: &[u8] = include_bytes!("../font.ttf");
 /// Font type to use in text widgets.
 pub const ICED_AW_FONT: Font = Font::new("iced_aw");
-generate_icon_functions!("font.ttf", iced_aw_font, ICED_AW_FONT);
+
+/// The icons of the [`ICED_AW_FONT`].
+pub mod iced_aw_font {
+    use iced_widget::{Text, text};
+
+    /// Declares a function for each icon, returning it as a [`Text`] widget,
+    /// and the same function in [`advanced_text`], returning its parts.
+    macro_rules! icons {
+        ($($(#[$doc:meta])* $name:ident => $glyph:literal),* $(,)?) => {
+            $(
+                $(#[$doc])*
+                pub fn $name<'a, Theme: text::Catalog + 'a>() -> Text<'a, Theme> {
+                    let (content, font, shaping) = advanced_text::$name();
+                    Text::new(content).font(font).shaping(shaping)
+                }
+            )*
+
+            /// The icons as their content, font and shaping, to draw them
+            /// yourself.
+            pub mod advanced_text {
+                use iced_core::{Font, text::Shaping};
+
+                $(
+                    $(#[$doc])*
+                    #[must_use]
+                    pub fn $name() -> (String, Font, Shaping) {
+                        ($glyph.to_string(), crate::ICED_AW_FONT, Shaping::Basic)
+                    }
+                )*
+            }
+        };
+    }
+
+    icons! {
+        /// A cross.
+        cancel => '\u{e800}',
+        /// An arrow pointing down.
+        down_open => '\u{e801}',
+        /// An arrow pointing left.
+        left_open => '\u{e802}',
+        /// An arrow pointing right.
+        right_open => '\u{e803}',
+        /// An arrow pointing up.
+        up_open => '\u{e804}',
+        /// A check mark.
+        ok => '\u{e805}',
+    }
+}

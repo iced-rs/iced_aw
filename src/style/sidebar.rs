@@ -3,7 +3,6 @@
 //!
 //! *This API requires the following crate features to be activated: `sidebar`*
 
-use super::{Status, StyleFn};
 use iced_core::{Background, Color, Theme, border::Radius};
 
 /// The appearance of a [`Sidebar`](crate::widget::sidebar::Sidebar).
@@ -56,6 +55,20 @@ impl Default for Style {
         }
     }
 }
+/// The possible statuses of a [`Sidebar`](crate::widget::sidebar::Sidebar).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Status {
+    /// A tab that is not selected.
+    Active,
+    /// A tab the mouse is over.
+    Hovered,
+    /// The selected tab.
+    Selected,
+}
+
+/// A styling function for a [`Sidebar`](crate::widget::sidebar::Sidebar).
+pub type StyleFn<'a, Theme> = Box<dyn Fn(&Theme, Status) -> Style + 'a>;
+
 /// The Catalog of a [`Sidebar`](crate::widget::sidebar::Sidebar).
 pub trait Catalog {
     ///Style for the trait to use.
@@ -69,7 +82,7 @@ pub trait Catalog {
 }
 
 impl Catalog for Theme {
-    type Class<'a> = StyleFn<'a, Self, Style>;
+    type Class<'a> = StyleFn<'a, Self>;
 
     fn default<'a>() -> Self::Class<'a> {
         Box::new(primary)
@@ -89,13 +102,13 @@ pub fn primary(theme: &Theme, status: Status) -> Style {
     base.text_color = palette.background.base.text;
 
     match status {
-        Status::Disabled => {
+        Status::Active => {
             base.tab_label_background = Background::Color(palette.background.strong.color);
         }
         Status::Hovered => {
             base.tab_label_background = Background::Color(palette.primary.strong.color);
         }
-        _ => {
+        Status::Selected => {
             base.tab_label_background = Background::Color(palette.primary.base.color);
         }
     }
@@ -114,7 +127,7 @@ pub fn dark(_theme: &Theme, status: Status) -> Style {
         ..Default::default()
     };
 
-    if status == Status::Disabled {
+    if status == Status::Active {
         base.tab_label_background = Background::Color([0.13, 0.13, 0.13].into());
     }
 
@@ -133,7 +146,7 @@ pub fn red(_theme: &Theme, status: Status) -> Style {
         ..Default::default()
     };
 
-    if status == Status::Disabled {
+    if status == Status::Active {
         base.tab_label_background = Background::Color([0.13, 0.13, 0.13].into());
         base.icon_color = Color::BLACK;
         base.text_color = Color::BLACK;
@@ -153,7 +166,7 @@ pub fn blue(_theme: &Theme, status: Status) -> Style {
         ..Default::default()
     };
 
-    if status == Status::Disabled {
+    if status == Status::Active {
         base.tab_label_background = Background::Color([0.5, 0.5, 1.0].into());
         base.tab_label_border_color = [0.5, 0.5, 1.0].into();
     }
@@ -172,7 +185,7 @@ pub fn green(_theme: &Theme, status: Status) -> Style {
     };
 
     match status {
-        Status::Disabled => {
+        Status::Active => {
             base.icon_color = [0.7, 0.7, 0.7].into();
             base.text_color = [0.7, 0.7, 0.7].into();
             base.tab_label_border_color = [0.7, 0.7, 0.7].into();
@@ -196,7 +209,7 @@ pub fn purple(_theme: &Theme, status: Status) -> Style {
         ..Default::default()
     };
 
-    if status == Status::Disabled {
+    if status == Status::Active {
         base.icon_color = Color::BLACK;
         base.text_color = Color::BLACK;
     }
@@ -227,7 +240,7 @@ mod tests {
     #[test]
     fn primary_theme_active() {
         let theme = Theme::TokyoNight;
-        let style = primary(&theme, Status::Active);
+        let style = primary(&theme, Status::Selected);
 
         assert!(matches!(style.tab_label_background, Background::Color(_)));
     }
@@ -243,7 +256,7 @@ mod tests {
     #[test]
     fn primary_theme_disabled() {
         let theme = Theme::TokyoNight;
-        let style = primary(&theme, Status::Disabled);
+        let style = primary(&theme, Status::Active);
 
         assert!(matches!(style.tab_label_background, Background::Color(_)));
     }
@@ -251,9 +264,9 @@ mod tests {
     #[test]
     fn primary_changes_background_by_status() {
         let theme = Theme::TokyoNight;
-        let active = primary(&theme, Status::Active);
+        let active = primary(&theme, Status::Selected);
         let hovered = primary(&theme, Status::Hovered);
-        let disabled = primary(&theme, Status::Disabled);
+        let disabled = primary(&theme, Status::Active);
 
         // Different statuses should have different backgrounds
         assert_ne!(
@@ -269,7 +282,7 @@ mod tests {
     #[test]
     fn dark_theme_active() {
         let theme = Theme::TokyoNight;
-        let style = dark(&theme, Status::Active);
+        let style = dark(&theme, Status::Selected);
 
         assert_eq!(style.icon_color, Color::WHITE);
         assert_eq!(style.text_color, Color::WHITE);
@@ -278,7 +291,7 @@ mod tests {
     #[test]
     fn dark_theme_disabled() {
         let theme = Theme::TokyoNight;
-        let style = dark(&theme, Status::Disabled);
+        let style = dark(&theme, Status::Active);
 
         assert_eq!(style.icon_color, Color::WHITE);
         assert_eq!(style.text_color, Color::WHITE);
@@ -287,8 +300,8 @@ mod tests {
     #[test]
     fn dark_theme_changes_background_when_disabled() {
         let theme = Theme::TokyoNight;
-        let active = dark(&theme, Status::Active);
-        let disabled = dark(&theme, Status::Disabled);
+        let active = dark(&theme, Status::Selected);
+        let disabled = dark(&theme, Status::Active);
 
         assert_ne!(
             format!("{:?}", active.tab_label_background),
@@ -299,7 +312,7 @@ mod tests {
     #[test]
     fn red_theme_active() {
         let theme = Theme::TokyoNight;
-        let style = red(&theme, Status::Active);
+        let style = red(&theme, Status::Selected);
 
         assert_eq!(
             style.tab_label_background,
@@ -313,7 +326,7 @@ mod tests {
     #[test]
     fn red_theme_disabled() {
         let theme = Theme::TokyoNight;
-        let style = red(&theme, Status::Disabled);
+        let style = red(&theme, Status::Active);
 
         assert_eq!(style.icon_color, Color::BLACK);
         assert_eq!(style.text_color, Color::BLACK);
@@ -322,7 +335,7 @@ mod tests {
     #[test]
     fn blue_theme_active() {
         let theme = Theme::TokyoNight;
-        let style = blue(&theme, Status::Active);
+        let style = blue(&theme, Status::Selected);
 
         assert_eq!(
             style.tab_label_background,
@@ -335,7 +348,7 @@ mod tests {
     #[test]
     fn blue_theme_disabled() {
         let theme = Theme::TokyoNight;
-        let style = blue(&theme, Status::Disabled);
+        let style = blue(&theme, Status::Active);
 
         assert_eq!(
             style.tab_label_background,
@@ -347,7 +360,7 @@ mod tests {
     #[test]
     fn green_theme_active() {
         let theme = Theme::TokyoNight;
-        let style = green(&theme, Status::Active);
+        let style = green(&theme, Status::Selected);
 
         assert_eq!(style.tab_label_background, Background::Color(Color::WHITE));
         assert_eq!(style.icon_color, [0.0, 0.5, 0.0].into());
@@ -358,7 +371,7 @@ mod tests {
     #[test]
     fn green_theme_disabled() {
         let theme = Theme::TokyoNight;
-        let style = green(&theme, Status::Disabled);
+        let style = green(&theme, Status::Active);
 
         assert_eq!(style.icon_color, [0.7, 0.7, 0.7].into());
         assert_eq!(style.text_color, [0.7, 0.7, 0.7].into());
@@ -368,7 +381,7 @@ mod tests {
     #[test]
     fn purple_theme_active() {
         let theme = Theme::TokyoNight;
-        let style = purple(&theme, Status::Active);
+        let style = purple(&theme, Status::Selected);
 
         assert_eq!(style.tab_label_background, Background::Color(Color::WHITE));
         assert_eq!(style.icon_color, [0.7, 0.0, 1.0].into());
@@ -379,7 +392,7 @@ mod tests {
     #[test]
     fn purple_theme_disabled() {
         let theme = Theme::TokyoNight;
-        let style = purple(&theme, Status::Disabled);
+        let style = purple(&theme, Status::Active);
 
         assert_eq!(style.icon_color, Color::BLACK);
         assert_eq!(style.text_color, Color::BLACK);
@@ -394,7 +407,7 @@ mod tests {
     fn catalog_style() {
         let theme = Theme::TokyoNight;
         let class = <Theme as Catalog>::default();
-        let style = theme.style(&class, Status::Active);
+        let style = theme.style(&class, Status::Selected);
 
         assert!(matches!(style.tab_label_background, Background::Color(_)));
     }
@@ -404,9 +417,9 @@ mod tests {
         let theme = Theme::TokyoNight;
         let class = <Theme as Catalog>::default();
 
-        let active = theme.style(&class, Status::Active);
+        let active = theme.style(&class, Status::Selected);
         let hovered = theme.style(&class, Status::Hovered);
-        let disabled = theme.style(&class, Status::Disabled);
+        let disabled = theme.style(&class, Status::Active);
 
         assert!(matches!(active.tab_label_background, Background::Color(_)));
         assert!(matches!(hovered.tab_label_background, Background::Color(_)));
@@ -429,7 +442,7 @@ mod tests {
     #[test]
     fn different_themes_produce_different_styles() {
         let theme = Theme::TokyoNight;
-        let status = Status::Active;
+        let status = Status::Selected;
 
         let _primary_style = primary(&theme, status);
         let dark_style = dark(&theme, status);

@@ -1,16 +1,18 @@
 // This example demonstrates how to use the menu widget
 
+#[path = "shared/screenshot.rs"]
+mod screenshot;
 use iced::border::Radius;
 use iced::widget::{
     Space, button, checkbox, column as col, container, pick_list, row, scrollable, slider, space,
     text, text_input, toggler, tooltip, vertical_slider,
 };
-use iced::{Border, Color, Element, Length, Padding, Size, Theme, alignment, theme};
+use iced::{Border, Color, Element, Length, Padding, Size, Theme, Widget, alignment, theme};
 
 use iced_aw::menu::{self, Item, Menu};
-use iced_aw::style::{Status, menu_bar::primary};
+use iced_aw::style::menu_bar::primary;
 use iced_aw::{ICED_AW_FONT_BYTES, iced_aw_font, menu_bar, menu_items};
-use iced_aw::{quad, widgets::InnerBounds};
+use iced_aw::{quad, widget::InnerBounds};
 
 #[cfg(feature = "debug_log")]
 use log::debug;
@@ -19,12 +21,21 @@ pub fn main() -> iced::Result {
     #[cfg(feature = "debug_log")]
     env_logger::init();
 
-    iced::application(App::default, App::update, App::view)
+    let application = iced::application(App::default, App::update, App::view)
         .title(App::title)
         .theme(App::theme)
-        .font(ICED_AW_FONT_BYTES)
-        .window_size(Size::new(1000.0, 600.0))
-        .run()
+        .fonts([ICED_AW_FONT_BYTES])
+        .window_size(Size::new(1000.0, 600.0));
+
+    screenshot::run(
+        application,
+        &[
+            screenshot::Step::Scroll(460.0),
+            screenshot::Step::Tap("Nested Menus"),
+            screenshot::Step::Hover("A sub menu"),
+            screenshot::Step::Hover("Another sub menu"),
+        ],
+    )
 }
 
 #[derive(Debug, Clone)]
@@ -617,7 +628,7 @@ impl App {
         // .width(Length::Fixed(400.0))
         // .width(Length::Fill)
         // .width(Length::Shrink)
-        .style(|theme:&iced::Theme, status: Status | menu::Style{
+        .style(|theme: &iced::Theme| menu::Style{
             path_border: Border{
                 radius: Radius::new(6.0),
                 ..Default::default()
@@ -627,7 +638,7 @@ impl App {
                 theme.palette().primary.weak.color.g * 1.2,
                 theme.palette().primary.weak.color.b * 1.2,
             ).into(),
-            ..primary(theme, status)
+            ..primary(theme)
         });
 
         let r = row![
@@ -667,7 +678,7 @@ impl App {
             .height(Length::Fill)
             .style(back_style);
 
-        back.into()
+        back.boxed()
     }
 
     fn theme(&self) -> Theme {
@@ -676,12 +687,12 @@ impl App {
 }
 
 fn base_button<'a>(
-    content: impl Into<Element<'a, Message>>,
+    content: impl iced::Widget<Message> + 'a,
     msg: Message,
 ) -> button::Button<'a, Message> {
-    button(content)
+    button(content.boxed())
         .padding([4, 8])
-        .style(|theme, status| {
+        .style(|theme: &iced::Theme, status| {
             use iced_widget::button::{Status, Style};
 
             let palette = theme.palette();
@@ -709,7 +720,7 @@ fn base_button<'a>(
 
 fn build_tooltip<'a>(
     label: String,
-    content: impl Into<Element<'a, Message, iced::Theme, iced::Renderer>>,
+    content: impl iced::Widget<Message> + 'a,
 ) -> Element<'a, Message, iced::Theme, iced::Renderer> {
     tooltip(
         content,
@@ -720,14 +731,14 @@ fn build_tooltip<'a>(
                     .border(Border::default().rounded(8.0))
                     .background(Color::from_rgb(0.2, 0.2, 0.2))
             }),
-        tooltip::Position::Bottom,
     )
-    .into()
+    .position(tooltip::Position::Bottom)
+    .boxed()
 }
 
 fn tooltip_button<'a>(
     label: String,
-    content: impl Into<Element<'a, Message, iced::Theme, iced::Renderer>>,
+    content: impl iced::Widget<Message> + 'a,
     width: Option<Length>,
     height: Option<Length>,
     msg: Message,
@@ -814,10 +825,10 @@ fn dot_separator<'a>(theme: &iced::Theme) -> Element<'a, Message, iced::Theme, i
             inner_bounds: InnerBounds::Square(4.0),
             ..separator()
         }
-        .into()
+        .boxed()
     }))
     .height(20.0)
-    .into()
+    .boxed()
 }
 
 fn labeled_separator(label: &'_ str) -> Element<'_, Message, iced::Theme, iced::Renderer> {
@@ -838,7 +849,7 @@ fn labeled_separator(label: &'_ str) -> Element<'_, Message, iced::Theme, iced::
         q_2,
     ]
     .height(20.0)
-    .into()
+    .boxed()
 }
 
 fn circle(color: Color) -> quad::Quad {
@@ -867,5 +878,5 @@ fn toggle<'a>(
         toggler(is_checked).size(20.0).on_toggle(on_toggle),
     ]
     .align_y(alignment::Alignment::Center)
-    .into()
+    .boxed()
 }

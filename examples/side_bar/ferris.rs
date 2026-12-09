@@ -1,3 +1,4 @@
+use iced::Widget;
 use iced::{
     Alignment, Element, Length,
     widget::{Column, Container, Image, Slider, Text, image::Handle},
@@ -49,26 +50,32 @@ impl Tab for FerrisTab {
                 .width(Length::Fit.max(600))
                 .padding(20)
                 .spacing(16)
-                .push(Text::new(if self.ferris_width == 500.0 {
-                    "Hugs!!!"
-                } else {
-                    "Pull me closer!"
-                }))
-                .push(ferris(self.ferris_width))
-                .push(Slider::new(
-                    100.0..=500.0,
-                    self.ferris_width,
-                    FerrisMessage::ImageWidthChanged,
-                )),
+                .push(
+                    Text::new(if self.ferris_width == 500.0 {
+                        "Hugs!!!"
+                    } else {
+                        "Pull me closer!"
+                    })
+                    .boxed(),
+                )
+                .push(ferris(self.ferris_width).boxed())
+                .push(
+                    Slider::new(
+                        100.0..=500.0,
+                        self.ferris_width,
+                        FerrisMessage::ImageWidthChanged,
+                    )
+                    .boxed(),
+                ),
         )
         .align_x(iced::alignment::Horizontal::Center)
-        .into();
+        .boxed();
 
-        content.map(Message::Ferris)
+        content.map(Message::Ferris).boxed()
     }
 }
 
-fn ferris<'a>(width: f32) -> Container<'a, FerrisMessage> {
+fn ferris<'a>(width: f32) -> impl Widget<FerrisMessage> + 'a {
     Container::new(
         Image::new(Handle::from_bytes(Bytes::from_static(include_bytes!(
             "./images/ferris.png"

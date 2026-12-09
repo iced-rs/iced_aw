@@ -1,3 +1,4 @@
+use iced::Widget;
 use iced::{
     Alignment, Element, Length,
     widget::{Button, Column, Container, Row, Text},
@@ -49,18 +50,17 @@ impl Tab for CounterTab {
                 .width(Length::Fit.max(600))
                 .padding(20)
                 .spacing(16)
-                .push(Text::new(format!("Count: {}", self.value)).size(32))
+                .push(Text::new(format!("Count: {}", self.value)).size(32).boxed())
                 .push(
                     Row::new()
                         .spacing(10)
                         .push(Button::new(Text::new("Decrease")).on_press(CounterMessage::Decrease))
-                        .push(
-                            Button::new(Text::new("Increase")).on_press(CounterMessage::Increase),
-                        ),
+                        .push(Button::new(Text::new("Increase")).on_press(CounterMessage::Increase))
+                        .boxed(),
                 ),
         )
-        .into();
+        .boxed();
 
-        content.map(Message::Counter)
+        content.map(Message::Counter).boxed()
     }
 }

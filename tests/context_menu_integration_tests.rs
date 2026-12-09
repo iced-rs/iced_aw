@@ -20,6 +20,8 @@
 #[macro_use]
 mod common;
 
+use iced::Widget;
+
 use iced::{Color, Theme};
 use iced_aw::ContextMenu;
 use iced_test::Error;
@@ -35,7 +37,10 @@ enum Message {
 }
 
 // Helper function to create a button with explicit Theme type
-fn create_button<'a>(text: &'a str, msg: Message) -> iced_widget::Button<'a, Message, Theme> {
+fn create_button<'a>(
+    text: &'a str,
+    msg: Message,
+) -> iced_widget::Button<'a, Message, iced_widget::Text<'a, Theme>, Theme> {
     button(Text::new(text)).on_press(msg)
 }
 
@@ -46,21 +51,21 @@ test_helpers!(Message);
 fn context_menu_can_be_created_with_underlay_and_overlay() {
     let underlay = Text::new("Right click me");
     let _context_menu: ContextMenu<_, Message, Theme> =
-        ContextMenu::new(underlay, || Text::new("Menu item").into());
+        ContextMenu::new(underlay, || Text::new("Menu item").boxed());
 }
 
 #[test]
 fn context_menu_with_button_underlay() {
     let underlay = Button::new(Text::new("Click me"));
     let _context_menu: ContextMenu<_, Message, Theme> =
-        ContextMenu::new(underlay, || Text::new("Menu").into());
+        ContextMenu::new(underlay, || Text::new("Menu").boxed());
 }
 
 #[test]
 fn context_menu_with_text_underlay() {
     let underlay = Text::new("Right click for menu");
     let _context_menu: ContextMenu<_, Message, Theme> =
-        ContextMenu::new(underlay, || Text::new("Context menu").into());
+        ContextMenu::new(underlay, || Text::new("Context menu").boxed());
 }
 
 #[test]
@@ -69,7 +74,7 @@ fn context_menu_with_button_overlay() {
     let _context_menu: ContextMenu<_, Message, Theme> = ContextMenu::new(underlay, || {
         Button::new(Text::new("Action"))
             .on_press(Message::Action1)
-            .into()
+            .boxed()
     });
 }
 
@@ -80,20 +85,28 @@ fn context_menu_with_multiple_overlay_items() {
     let underlay = Text::new("Right click me");
     let _context_menu: ContextMenu<_, Message, Theme> = ContextMenu::new(underlay, || {
         Column::new()
-            .push(Button::new(Text::new("Action 1")).on_press(Message::Action1))
-            .push(Button::new(Text::new("Action 2")).on_press(Message::Action2))
-            .into()
+            .push(
+                Button::new(Text::new("Action 1"))
+                    .on_press(Message::Action1)
+                    .boxed(),
+            )
+            .push(
+                Button::new(Text::new("Action 2"))
+                    .on_press(Message::Action2)
+                    .boxed(),
+            )
+            .boxed()
     });
 }
 
 #[test]
 fn context_menu_can_be_styled() {
     use iced::Background;
-    use iced_aw::style::{self, Status};
+    use iced_aw::style;
 
     let _context_menu: ContextMenu<_, Message, Theme> =
-        ContextMenu::new(Text::new("Right click me"), || Text::new("Menu").into()).style(
-            |_theme: &Theme, _status: Status| style::context_menu::Style {
+        ContextMenu::new(Text::new("Right click me"), || Text::new("Menu").boxed()).style(
+            |_theme: &Theme| style::context_menu::Style {
                 background: Background::Color(Color::from_rgb(0.95, 0.95, 0.95)),
             },
         );
@@ -103,23 +116,21 @@ fn context_menu_can_be_styled() {
 fn context_menu_can_use_custom_class() {
     let underlay = Text::new("Right click me");
     let _context_menu: ContextMenu<_, Message, Theme> =
-        ContextMenu::new(underlay, || Text::new("Menu").into())
+        ContextMenu::new(underlay, || Text::new("Menu").boxed())
             .class(<Theme as iced_aw::style::context_menu::Catalog>::default());
 }
 
 #[test]
 fn context_menu_can_chain_style_and_class() {
     use iced::Background;
-    use iced_aw::style::{self, Status};
+    use iced_aw::style;
 
     let underlay = Text::new("Right click me");
     let _context_menu: ContextMenu<_, Message, Theme> =
-        ContextMenu::new(underlay, || Text::new("Menu").into())
-            .style(
-                |_theme: &Theme, _status: Status| style::context_menu::Style {
-                    background: Background::Color(Color::WHITE),
-                },
-            )
+        ContextMenu::new(underlay, || Text::new("Menu").boxed())
+            .style(|_theme: &Theme| style::context_menu::Style {
+                background: Background::Color(Color::WHITE),
+            })
             .class(<Theme as iced_aw::style::context_menu::Catalog>::default());
 }
 
@@ -130,18 +141,18 @@ fn context_menu_converts_to_element() {
 
     let underlay = Text::new("Right click me");
     let context_menu: ContextMenu<_, Message, Theme> =
-        ContextMenu::new(underlay, || Text::new("Menu").into());
-    let _element: Element<Message, Theme, Renderer> = context_menu.into();
+        ContextMenu::new(underlay, || Text::new("Menu").boxed());
+    let _element: Element<Message, Theme, Renderer> = context_menu.boxed();
 }
 
 #[test]
 fn context_menu_supports_multiple_instances() {
     let _cm1: ContextMenu<_, Message, Theme> =
-        ContextMenu::new(Text::new("Menu 1"), || Text::new("Action 1").into());
+        ContextMenu::new(Text::new("Menu 1"), || Text::new("Action 1").boxed());
     let _cm2: ContextMenu<_, Message, Theme> =
-        ContextMenu::new(Text::new("Menu 2"), || Text::new("Action 2").into());
+        ContextMenu::new(Text::new("Menu 2"), || Text::new("Action 2").boxed());
     let _cm3: ContextMenu<_, Message, Theme> =
-        ContextMenu::new(Text::new("Menu 3"), || Text::new("Action 3").into());
+        ContextMenu::new(Text::new("Menu 3"), || Text::new("Action 3").boxed());
 }
 
 #[test]
@@ -157,14 +168,14 @@ fn context_menu_with_different_message_types() {
     let _context_menu: ContextMenu<_, CustomMessage, Theme> = ContextMenu::new(underlay, || {
         Button::new(Text::new("Delete"))
             .on_press(CustomMessage::Delete)
-            .into()
+            .boxed()
     });
 }
 
 #[test]
 fn context_menu_with_empty_underlay_text() {
     let _context_menu: ContextMenu<_, Message, Theme> =
-        ContextMenu::new(Text::new(""), || Text::new("Menu").into());
+        ContextMenu::new(Text::new(""), || Text::new("Menu").boxed());
 }
 
 #[test]
@@ -172,20 +183,20 @@ fn context_menu_with_long_underlay_text() {
     let long_text =
         "This is a very long text that might be used as an underlay for a context menu widget";
     let _context_menu: ContextMenu<_, Message, Theme> =
-        ContextMenu::new(Text::new(long_text), || Text::new("Menu").into());
+        ContextMenu::new(Text::new(long_text), || Text::new("Menu").boxed());
 }
 
 #[test]
 fn context_menu_with_unicode_content() {
     let _cm1: ContextMenu<_, Message, Theme> =
-        ContextMenu::new(Text::new("右键点击"), || Text::new("菜单").into());
+        ContextMenu::new(Text::new("右键点击"), || Text::new("菜单").boxed());
     let _cm2: ContextMenu<_, Message, Theme> = ContextMenu::new(
         Text::new("انقر بزر الماوس الأيمن"),
-        || Text::new("قائمة").into(),
+        || Text::new("قائمة").boxed(),
     );
     let _cm3: ContextMenu<_, Message, Theme> =
         ContextMenu::new(Text::new("🖱️ Right click"), || {
-            Text::new("📋 Menu").into()
+            Text::new("📋 Menu").boxed()
         });
 }
 
@@ -198,22 +209,32 @@ fn context_menu_with_complex_overlay() {
         Column::new()
             .push(
                 Row::new()
-                    .push(Text::new("Item 1"))
-                    .push(Button::new(Text::new("Action 1")).on_press(Message::Action1)),
+                    .push(Text::new("Item 1").boxed())
+                    .push(
+                        Button::new(Text::new("Action 1"))
+                            .on_press(Message::Action1)
+                            .boxed(),
+                    )
+                    .boxed(),
             )
             .push(
                 Row::new()
-                    .push(Text::new("Item 2"))
-                    .push(Button::new(Text::new("Action 2")).on_press(Message::Action2)),
+                    .push(Text::new("Item 2").boxed())
+                    .push(
+                        Button::new(Text::new("Action 2"))
+                            .on_press(Message::Action2)
+                            .boxed(),
+                    )
+                    .boxed(),
             )
-            .into()
+            .boxed()
     });
 }
 
 #[test]
 fn context_menu_with_various_styles() {
     use iced::Background;
-    use iced_aw::style::{self, Status};
+    use iced_aw::style;
 
     let styles = vec![
         style::context_menu::Style {
@@ -227,20 +248,20 @@ fn context_menu_with_various_styles() {
     for (i, style) in styles.into_iter().enumerate() {
         let _context_menu: ContextMenu<_, Message, Theme> =
             ContextMenu::new(Text::new(format!("Style {} menu", i)), move || {
-                Text::new("Menu").into()
+                Text::new("Menu").boxed()
             })
-            .style(move |_theme: &Theme, _status: Status| style);
+            .style(move |_theme: &Theme| style);
     }
 }
 
 #[test]
 fn context_menu_style_with_transparency() {
     use iced::Background;
-    use iced_aw::style::{self, Status};
+    use iced_aw::style;
 
     let _context_menu: ContextMenu<_, Message, Theme> =
-        ContextMenu::new(Text::new("Right click me"), || Text::new("Menu").into()).style(
-            |_theme: &Theme, _status: Status| style::context_menu::Style {
+        ContextMenu::new(Text::new("Right click me"), || Text::new("Menu").boxed()).style(
+            |_theme: &Theme| style::context_menu::Style {
                 background: Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.9)),
             },
         );
@@ -249,14 +270,14 @@ fn context_menu_style_with_transparency() {
 #[test]
 fn context_menu_with_different_background_transparency() {
     use iced::Background;
-    use iced_aw::style::{self, Status};
+    use iced_aw::style;
 
     let alphas = vec![0.0, 0.25, 0.5, 0.75, 1.0];
 
     for alpha in alphas {
         let _context_menu: ContextMenu<_, Message, Theme> =
-            ContextMenu::new(Text::new("Right click"), || Text::new("Menu").into()).style(
-                move |_theme: &Theme, _status: Status| style::context_menu::Style {
+            ContextMenu::new(Text::new("Right click"), || Text::new("Menu").boxed()).style(
+                move |_theme: &Theme| style::context_menu::Style {
                     background: Background::Color(Color::from_rgba(0.5, 0.5, 0.5, alpha)),
                 },
             );
@@ -266,7 +287,7 @@ fn context_menu_with_different_background_transparency() {
 #[test]
 fn context_menu_with_solid_backgrounds() {
     use iced::Background;
-    use iced_aw::style::{self, Status};
+    use iced_aw::style;
 
     let colors = vec![
         Color::WHITE,
@@ -278,8 +299,8 @@ fn context_menu_with_solid_backgrounds() {
 
     for color in colors {
         let _context_menu: ContextMenu<_, Message, Theme> =
-            ContextMenu::new(Text::new("Right click"), || Text::new("Menu").into()).style(
-                move |_theme: &Theme, _status: Status| style::context_menu::Style {
+            ContextMenu::new(Text::new("Right click"), || Text::new("Menu").boxed()).style(
+                move |_theme: &Theme| style::context_menu::Style {
                     background: Background::Color(color),
                 },
             );
@@ -293,7 +314,7 @@ fn context_menu_overlay_with_closure() {
     // Test that the overlay closure can capture variables
     let menu_text = "Dynamic menu text";
     let _context_menu: ContextMenu<_, Message, Theme> =
-        ContextMenu::new(underlay, move || Text::new(menu_text).into());
+        ContextMenu::new(underlay, move || Text::new(menu_text).boxed());
 }
 
 #[test]
@@ -304,11 +325,13 @@ fn context_menu_overlay_returns_different_elements() {
 
     // Test that overlay closure can return different element types
     let _context_menu1: ContextMenu<_, Message, Theme> =
-        ContextMenu::new(underlay, move || Text::new("Simple text").into());
+        ContextMenu::new(underlay, move || Text::new("Simple text").boxed());
 
     let underlay2 = Text::new("Right click me too");
     let _context_menu2: ContextMenu<_, Message, Theme> = ContextMenu::new(underlay2, move || {
-        Column::new().push(Text::new("Complex layout")).into()
+        Column::new()
+            .push(Text::new("Complex layout").boxed())
+            .boxed()
     });
 }
 
@@ -318,25 +341,23 @@ fn context_menu_with_nested_elements() {
 
     let underlay = Text::new("Right click me");
     let _context_menu: ContextMenu<_, Message, Theme> = ContextMenu::new(underlay, || {
-        Container::new(Column::new().push(Text::new("Nested menu item"))).into()
+        Container::new(Column::new().push(Text::new("Nested menu item").boxed())).boxed()
     });
 }
 
 #[test]
 fn context_menu_create_multiple_with_different_configs() {
     use iced::Background;
-    use iced_aw::style::{self, Status};
+    use iced_aw::style;
 
     for i in 0..5 {
         let alpha = (i as f32) * 0.2;
         let _context_menu: ContextMenu<_, Message, Theme> =
             ContextMenu::new(Text::new(format!("Context menu {}", i)), move || {
-                Text::new(format!("Menu {}", i)).into()
+                Text::new(format!("Menu {}", i)).boxed()
             })
-            .style(move |_theme: &Theme, _status: Status| {
-                style::context_menu::Style {
-                    background: Background::Color(Color::from_rgba(1.0, 1.0, 1.0, alpha)),
-                }
+            .style(move |_theme: &Theme| style::context_menu::Style {
+                background: Background::Color(Color::from_rgba(1.0, 1.0, 1.0, alpha)),
             });
     }
 }
@@ -344,7 +365,7 @@ fn context_menu_create_multiple_with_different_configs() {
 #[test]
 fn context_menu_with_various_background_colors() {
     use iced::Background;
-    use iced_aw::style::{self, Status};
+    use iced_aw::style;
 
     let colors = vec![
         Color::WHITE,
@@ -356,8 +377,8 @@ fn context_menu_with_various_background_colors() {
 
     for color in colors {
         let _context_menu: ContextMenu<_, Message, Theme> =
-            ContextMenu::new(Text::new("Right click"), || Text::new("Menu").into()).style(
-                move |_theme: &Theme, _status: Status| style::context_menu::Style {
+            ContextMenu::new(Text::new("Right click"), || Text::new("Menu").boxed()).style(
+                move |_theme: &Theme| style::context_menu::Style {
                     background: Background::Color(color),
                 },
             );
@@ -367,11 +388,11 @@ fn context_menu_with_various_background_colors() {
 #[test]
 fn context_menu_with_fully_transparent_background() {
     use iced::Background;
-    use iced_aw::style::{self, Status};
+    use iced_aw::style;
 
     let _context_menu: ContextMenu<_, Message, Theme> =
-        ContextMenu::new(Text::new("Right click"), || Text::new("Menu").into()).style(
-            |_theme: &Theme, _status: Status| style::context_menu::Style {
+        ContextMenu::new(Text::new("Right click"), || Text::new("Menu").boxed()).style(
+            |_theme: &Theme| style::context_menu::Style {
                 background: Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.0)),
             },
         );
@@ -380,11 +401,11 @@ fn context_menu_with_fully_transparent_background() {
 #[test]
 fn context_menu_with_opaque_background() {
     use iced::Background;
-    use iced_aw::style::{self, Status};
+    use iced_aw::style;
 
     let _context_menu: ContextMenu<_, Message, Theme> =
-        ContextMenu::new(Text::new("Right click"), || Text::new("Menu").into()).style(
-            |_theme: &Theme, _status: Status| style::context_menu::Style {
+        ContextMenu::new(Text::new("Right click"), || Text::new("Menu").boxed()).style(
+            |_theme: &Theme| style::context_menu::Style {
                 background: Background::Color(Color::from_rgba(0.5, 0.5, 0.5, 1.0)),
             },
         );
@@ -398,8 +419,8 @@ fn context_menu_with_opaque_background() {
 fn context_menu_can_find_underlay_text_when_closed() -> Result<(), Error> {
     let (mut app, _) = App::new(move || {
         let underlay = Text::new("Right click me");
-        let overlay = || Text::new("Menu Item").into();
-        ContextMenu::new(underlay, overlay).into()
+        let overlay = || Text::new("Menu Item").boxed();
+        ContextMenu::new(underlay, overlay).boxed()
     });
     let ui = simulator(&app);
     process_messages(ui, &mut app);
@@ -418,8 +439,8 @@ fn context_menu_can_find_underlay_text_when_closed() -> Result<(), Error> {
 fn context_menu_cannot_find_overlay_text_when_closed() -> Result<(), Error> {
     let (mut app, _) = App::new(move || {
         let underlay = Text::new("Right click me");
-        let overlay = || Text::new("Menu Item").into();
-        ContextMenu::new(underlay, overlay).into()
+        let overlay = || Text::new("Menu Item").boxed();
+        ContextMenu::new(underlay, overlay).boxed()
     });
     let ui = simulator(&app);
     process_messages(ui, &mut app);
@@ -438,8 +459,8 @@ fn context_menu_cannot_find_overlay_text_when_closed() -> Result<(), Error> {
 fn context_menu_can_find_underlay_button() -> Result<(), Error> {
     let (mut app, _) = App::new(move || {
         let underlay = create_button("Click me", Message::Other);
-        let overlay = || Text::new("Menu Item").into();
-        ContextMenu::new(underlay, overlay).into()
+        let overlay = || Text::new("Menu Item").boxed();
+        ContextMenu::new(underlay, overlay).boxed()
     });
     let ui = simulator(&app);
     process_messages(ui, &mut app);
@@ -458,8 +479,8 @@ fn context_menu_can_find_underlay_button() -> Result<(), Error> {
 fn context_menu_can_click_underlay_button() -> Result<(), Error> {
     let (mut app, _) = App::new(move || {
         let underlay = create_button("Action Button", Message::Other);
-        let overlay = || Text::new("Menu Item").into();
-        ContextMenu::new(underlay, overlay).into()
+        let overlay = || Text::new("Menu Item").boxed();
+        ContextMenu::new(underlay, overlay).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -487,8 +508,8 @@ fn context_menu_can_click_underlay_button() -> Result<(), Error> {
 fn context_menu_can_find_overlay_text_when_open() -> Result<(), Error> {
     let (mut app, _) = App::new(move || {
         let underlay = Text::new("Right click me");
-        let overlay = || Text::new("Menu Item").into();
-        ContextMenu::new(underlay, overlay).open(true).into()
+        let overlay = || Text::new("Menu Item").boxed();
+        ContextMenu::new(underlay, overlay).open(true).boxed()
     });
     let ui = simulator(&app);
     process_messages(ui, &mut app);
@@ -511,10 +532,10 @@ fn context_menu_can_click_overlay_button() -> Result<(), Error> {
         let underlay = Text::new("Trigger");
         let overlay = || {
             Column::new()
-                .push(create_button("Menu Action", Message::Action1))
-                .into()
+                .push(create_button("Menu Action", Message::Action1).boxed())
+                .boxed()
         };
-        ContextMenu::new(underlay, overlay).open(true).into()
+        ContextMenu::new(underlay, overlay).open(true).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -547,12 +568,12 @@ fn context_menu_can_find_text_in_column_overlay_when_open() -> Result<(), Error>
         let underlay = Text::new("Right click me");
         let overlay = || {
             Column::new()
-                .push(Text::new("Item 1"))
-                .push(Text::new("Item 2"))
-                .push(Text::new("Item 3"))
-                .into()
+                .push(Text::new("Item 1").boxed())
+                .push(Text::new("Item 2").boxed())
+                .push(Text::new("Item 3").boxed())
+                .boxed()
         };
-        ContextMenu::new(underlay, overlay).open(true).into()
+        ContextMenu::new(underlay, overlay).open(true).boxed()
     });
     let ui = simulator(&app);
     process_messages(ui, &mut app);
@@ -574,11 +595,11 @@ fn context_menu_can_click_first_button_in_column_overlay() -> Result<(), Error> 
         let underlay = Text::new("Menu");
         let overlay = || {
             Column::new()
-                .push(create_button("Action 1", Message::Action1))
-                .push(create_button("Action 2", Message::Action2))
-                .into()
+                .push(create_button("Action 1", Message::Action1).boxed())
+                .push(create_button("Action 2", Message::Action2).boxed())
+                .boxed()
         };
-        ContextMenu::new(underlay, overlay).open(true).into()
+        ContextMenu::new(underlay, overlay).open(true).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -606,11 +627,11 @@ fn context_menu_can_click_second_button_in_column_overlay() -> Result<(), Error>
         let underlay = Text::new("Menu");
         let overlay = || {
             Column::new()
-                .push(create_button("Action 1", Message::Action1))
-                .push(create_button("Action 2", Message::Action2))
-                .into()
+                .push(create_button("Action 1", Message::Action1).boxed())
+                .push(create_button("Action 2", Message::Action2).boxed())
+                .boxed()
         };
-        ContextMenu::new(underlay, overlay).open(true).into()
+        ContextMenu::new(underlay, overlay).open(true).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -638,18 +659,20 @@ fn context_menu_overlay_operates_on_nested_elements() -> Result<(), Error> {
                 Column::new()
                     .push(
                         Row::new()
-                            .push(Text::new("Label 1"))
-                            .push(create_button("Button 1", Message::Action1)),
+                            .push(Text::new("Label 1").boxed())
+                            .push(create_button("Button 1", Message::Action1).boxed())
+                            .boxed(),
                     )
                     .push(
                         Row::new()
-                            .push(Text::new("Label 2"))
-                            .push(create_button("Button 2", Message::Action2)),
+                            .push(Text::new("Label 2").boxed())
+                            .push(create_button("Button 2", Message::Action2).boxed())
+                            .boxed(),
                     ),
             )
-            .into()
+            .boxed()
         };
-        ContextMenu::new(underlay, overlay).into()
+        ContextMenu::new(underlay, overlay).boxed()
     });
     let ui = simulator(&app);
     process_messages(ui, &mut app);
@@ -670,16 +693,25 @@ fn context_menu_multiple_instances_are_independently_searchable() -> Result<(), 
 
     let (mut app, _) = App::new(move || {
         Column::new()
-            .push(ContextMenu::new(Text::new("Menu 1 Trigger"), || {
-                Text::new("Menu 1 Content").into()
-            }))
-            .push(ContextMenu::new(Text::new("Menu 2 Trigger"), || {
-                Text::new("Menu 2 Content").into()
-            }))
-            .push(ContextMenu::new(Text::new("Menu 3 Trigger"), || {
-                Text::new("Menu 3 Content").into()
-            }))
-            .into()
+            .push(
+                ContextMenu::new(Text::new("Menu 1 Trigger"), || {
+                    Text::new("Menu 1 Content").boxed()
+                })
+                .boxed(),
+            )
+            .push(
+                ContextMenu::new(Text::new("Menu 2 Trigger"), || {
+                    Text::new("Menu 2 Content").boxed()
+                })
+                .boxed(),
+            )
+            .push(
+                ContextMenu::new(Text::new("Menu 3 Trigger"), || {
+                    Text::new("Menu 3 Content").boxed()
+                })
+                .boxed(),
+            )
+            .boxed()
     });
     let ui = simulator(&app);
     process_messages(ui, &mut app);
@@ -706,8 +738,8 @@ fn context_menu_multiple_instances_are_independently_searchable() -> Result<(), 
 fn context_menu_unicode_text_is_searchable() -> Result<(), Error> {
     let (mut app, _) = App::new(move || {
         let underlay = Text::new("右键点击");
-        let overlay = || Text::new("菜单项").into();
-        ContextMenu::new(underlay, overlay).into()
+        let overlay = || Text::new("菜单项").boxed();
+        ContextMenu::new(underlay, overlay).boxed()
     });
     let ui = simulator(&app);
     process_messages(ui, &mut app);
@@ -726,8 +758,8 @@ fn context_menu_unicode_text_is_searchable() -> Result<(), Error> {
 fn context_menu_emoji_text_is_searchable() -> Result<(), Error> {
     let (mut app, _) = App::new(move || {
         let underlay = Text::new("🖱️ Right click here");
-        let overlay = || Text::new("📋 Menu").into();
-        ContextMenu::new(underlay, overlay).into()
+        let overlay = || Text::new("📋 Menu").boxed();
+        ContextMenu::new(underlay, overlay).boxed()
     });
     let ui = simulator(&app);
     process_messages(ui, &mut app);
@@ -748,8 +780,8 @@ fn context_menu_long_text_is_searchable() -> Result<(), Error> {
 
     let (mut app, _) = App::new(move || {
         let underlay = Text::new(long_text);
-        let overlay = || Text::new("Menu").into();
-        ContextMenu::new(underlay, overlay).into()
+        let overlay = || Text::new("Menu").boxed();
+        ContextMenu::new(underlay, overlay).boxed()
     });
     let ui = simulator(&app);
     process_messages(ui, &mut app);
@@ -773,10 +805,10 @@ fn context_menu_overlay_button_processes_message() -> Result<(), Error> {
         let underlay = Text::new("Trigger");
         let overlay = || {
             Column::new()
-                .push(create_button("Action", Message::Action1))
-                .into()
+                .push(create_button("Action", Message::Action1).boxed())
+                .boxed()
         };
-        ContextMenu::new(underlay, overlay).open(true).into()
+        ContextMenu::new(underlay, overlay).open(true).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -812,12 +844,12 @@ fn context_menu_with_multiple_buttons_in_overlay() -> Result<(), Error> {
         let underlay = Text::new("Trigger");
         let overlay = || {
             Column::new()
-                .push(create_button("Action 1", Message::Action1))
-                .push(create_button("Action 2", Message::Action2))
-                .push(create_button("Other Action", Message::Other))
-                .into()
+                .push(create_button("Action 1", Message::Action1).boxed())
+                .push(create_button("Action 2", Message::Action2).boxed())
+                .push(create_button("Other Action", Message::Other).boxed())
+                .boxed()
         };
-        ContextMenu::new(underlay, overlay).open(true).into()
+        ContextMenu::new(underlay, overlay).open(true).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -844,8 +876,8 @@ fn context_menu_with_multiple_buttons_in_overlay() -> Result<(), Error> {
 fn context_menu_forced_open_displays_overlay() -> Result<(), Error> {
     let (app, _) = App::new(move || {
         let underlay = Text::new("Trigger");
-        let overlay = || Text::new("Menu Content").into();
-        ContextMenu::new(underlay, overlay).open(true).into()
+        let overlay = || Text::new("Menu Content").boxed();
+        ContextMenu::new(underlay, overlay).open(true).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -863,8 +895,8 @@ fn context_menu_forced_open_displays_overlay() -> Result<(), Error> {
 fn context_menu_forced_closed_hides_overlay() -> Result<(), Error> {
     let (app, _) = App::new(move || {
         let underlay = Text::new("Trigger");
-        let overlay = || Text::new("Menu Content").into();
-        ContextMenu::new(underlay, overlay).open(false).into()
+        let overlay = || Text::new("Menu Content").boxed();
+        ContextMenu::new(underlay, overlay).open(false).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -907,8 +939,8 @@ fn context_menu_right_click_toggles_menu_open() -> Result<(), Error> {
         fn view(&self) -> iced::Element<'_, Message> {
             let is_open = *self.menu_open.borrow();
             let underlay = Text::new("Right click me");
-            let overlay = || Text::new("Menu Content").into();
-            ContextMenu::new(underlay, overlay).open(is_open).into()
+            let overlay = || Text::new("Menu Content").boxed();
+            ContextMenu::new(underlay, overlay).open(is_open).boxed()
         }
     }
 
@@ -969,8 +1001,8 @@ fn context_menu_right_click_toggles_menu_closed() -> Result<(), Error> {
         fn view(&self) -> iced::Element<'_, Message> {
             let is_open = *self.menu_open.borrow();
             let underlay = Text::new("Right click me");
-            let overlay = || Text::new("Menu Content").into();
-            ContextMenu::new(underlay, overlay).open(is_open).into()
+            let overlay = || Text::new("Menu Content").boxed();
+            ContextMenu::new(underlay, overlay).open(is_open).boxed()
         }
     }
 
@@ -1008,8 +1040,8 @@ fn context_menu_right_click_toggles_menu_closed() -> Result<(), Error> {
 fn context_menu_left_click_on_underlay_does_not_open_menu() -> Result<(), Error> {
     let (mut app, _) = App::new(move || {
         let underlay = Text::new("Click me");
-        let overlay = || Text::new("Menu Content").into();
-        ContextMenu::new(underlay, overlay).into()
+        let overlay = || Text::new("Menu Content").boxed();
+        ContextMenu::new(underlay, overlay).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -1036,8 +1068,8 @@ fn context_menu_left_click_on_underlay_does_not_open_menu() -> Result<(), Error>
 fn context_menu_right_click_outside_underlay_does_not_open_menu() -> Result<(), Error> {
     let (mut app, _) = App::new(move || {
         let underlay = Text::new("Right click me");
-        let overlay = || Text::new("Menu Content").into();
-        ContextMenu::new(underlay, overlay).into()
+        let overlay = || Text::new("Menu Content").boxed();
+        ContextMenu::new(underlay, overlay).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -1088,8 +1120,8 @@ fn context_menu_left_click_outside_closes_menu() -> Result<(), Error> {
         fn view(&self) -> iced::Element<'_, Message> {
             let is_open = *self.menu_open.borrow();
             let underlay = Text::new("Trigger");
-            let overlay = || Text::new("Menu Content").into();
-            ContextMenu::new(underlay, overlay).open(is_open).into()
+            let overlay = || Text::new("Menu Content").boxed();
+            ContextMenu::new(underlay, overlay).open(is_open).boxed()
         }
     }
 
@@ -1147,8 +1179,8 @@ fn context_menu_right_click_outside_closes_menu() -> Result<(), Error> {
         fn view(&self) -> iced::Element<'_, Message> {
             let is_open = *self.menu_open.borrow();
             let underlay = Text::new("Trigger");
-            let overlay = || Text::new("Menu Content").into();
-            ContextMenu::new(underlay, overlay).open(is_open).into()
+            let overlay = || Text::new("Menu Content").boxed();
+            ContextMenu::new(underlay, overlay).open(is_open).boxed()
         }
     }
 
@@ -1207,8 +1239,8 @@ fn context_menu_middle_click_outside_closes_menu() -> Result<(), Error> {
         fn view(&self) -> iced::Element<'_, Message> {
             let is_open = *self.menu_open.borrow();
             let underlay = Text::new("Trigger");
-            let overlay = || Text::new("Menu Content").into();
-            ContextMenu::new(underlay, overlay).open(is_open).into()
+            let overlay = || Text::new("Menu Content").boxed();
+            ContextMenu::new(underlay, overlay).open(is_open).boxed()
         }
     }
 
@@ -1268,8 +1300,8 @@ fn context_menu_touch_outside_closes_menu() -> Result<(), Error> {
         fn view(&self) -> iced::Element<'_, Message> {
             let is_open = *self.menu_open.borrow();
             let underlay = Text::new("Trigger");
-            let overlay = || Text::new("Menu Content").into();
-            ContextMenu::new(underlay, overlay).open(is_open).into()
+            let overlay = || Text::new("Menu Content").boxed();
+            ContextMenu::new(underlay, overlay).open(is_open).boxed()
         }
     }
 
@@ -1331,8 +1363,8 @@ fn context_menu_escape_key_closes_menu() -> Result<(), Error> {
         fn view(&self) -> iced::Element<'_, Message> {
             let is_open = *self.menu_open.borrow();
             let underlay = Text::new("Trigger");
-            let overlay = || Text::new("Menu Content").into();
-            ContextMenu::new(underlay, overlay).open(is_open).into()
+            let overlay = || Text::new("Menu Content").boxed();
+            ContextMenu::new(underlay, overlay).open(is_open).boxed()
         }
     }
 
@@ -1380,10 +1412,10 @@ fn context_menu_click_button_inside_menu_produces_message() -> Result<(), Error>
         let underlay = Text::new("Trigger");
         let overlay = || {
             Column::new()
-                .push(create_button("Action", Message::Action1))
-                .into()
+                .push(create_button("Action", Message::Action1).boxed())
+                .boxed()
         };
-        ContextMenu::new(underlay, overlay).open(true).into()
+        ContextMenu::new(underlay, overlay).open(true).boxed()
     });
 
     let mut ui = simulator(&app);
@@ -1430,8 +1462,8 @@ fn context_menu_left_button_release_closes_menu() -> Result<(), Error> {
         fn view(&self) -> iced::Element<'_, Message> {
             let is_open = *self.menu_open.borrow();
             let underlay = Text::new("Trigger");
-            let overlay = || Text::new("Menu Content").into();
-            ContextMenu::new(underlay, overlay).open(is_open).into()
+            let overlay = || Text::new("Menu Content").boxed();
+            ContextMenu::new(underlay, overlay).open(is_open).boxed()
         }
     }
 
@@ -1468,4 +1500,175 @@ fn context_menu_left_button_release_closes_menu() -> Result<(), Error> {
     );
 
     Ok(())
+}
+
+// ============================================================================
+// Transformed children (https://github.com/iced-rs/iced_aw/issues/439)
+// ============================================================================
+
+/// Right clicks the center of the widget with the given text, moved by the
+/// given offset, and tells whether the menu opened.
+fn right_click_opens_menu(
+    underlay: impl Fn() -> iced::Element<'static, Message> + 'static,
+    text: &str,
+    offset: iced::Vector,
+) -> bool {
+    let (app, _) =
+        App::new(move || ContextMenu::new(underlay(), || Text::new("Menu Item").boxed()).boxed());
+    let mut ui = simulator(&app);
+
+    let center = ui
+        .find(text)
+        .expect("the underlay is found")
+        .visible_bounds()
+        .expect("the underlay is visible")
+        .center()
+        + offset;
+    ui.point_at(center);
+    simulate_right_click_at(&mut ui, center.x, center.y);
+
+    ui.find("Menu Item").is_ok()
+}
+
+#[test]
+fn context_menu_opens_on_an_untransformed_float() {
+    assert!(right_click_opens_menu(
+        || iced_widget::float(create_button("Float", Message::Other)).boxed(),
+        "Float",
+        iced::Vector::ZERO,
+    ));
+}
+
+#[test]
+fn context_menu_opens_on_a_scaled_float() {
+    assert!(right_click_opens_menu(
+        || {
+            iced_widget::float(create_button("Zoomed", Message::Other))
+                .scale(1.1)
+                .boxed()
+        },
+        "Zoomed",
+        iced::Vector::ZERO,
+    ));
+}
+
+#[test]
+fn context_menu_opens_on_a_translated_float() {
+    // The button is drawn 200 pixels right of where it is laid out, so it is
+    // clicked there.
+    assert!(right_click_opens_menu(
+        || {
+            iced_widget::float(create_button("Moved", Message::Other))
+                .translate(|_, _| iced::Vector::new(200.0, 0.0))
+                .boxed()
+        },
+        "Moved",
+        iced::Vector::new(200.0, 0.0),
+    ));
+}
+
+#[test]
+fn context_menu_keeps_a_transformed_child_while_open() {
+    // While the menu is open, a scaled child still takes clicks, so it is
+    // still there to be drawn too. The menu is forced open at the top left
+    // corner, so the child is moved away from it.
+    let (app, _) = App::new(|| {
+        let underlay = iced_widget::container(
+            iced_widget::float(create_button("Zoomed", Message::Action1)).scale(1.5),
+        )
+        .padding(200);
+        ContextMenu::new(underlay, || Text::new("Menu Item").boxed())
+            .open(true)
+            .boxed()
+    });
+    let mut ui = simulator(&app);
+    assert!(ui.find("Menu Item").is_ok(), "the menu is open");
+
+    let center = ui
+        .find("Zoomed")
+        .expect("the child is found")
+        .visible_bounds()
+        .expect("the child is visible")
+        .center();
+    ui.point_at(center);
+    simulate_left_click_at(&mut ui, center.x, center.y);
+    ui.simulate([iced::Event::Mouse(iced_core::mouse::Event::ButtonReleased(
+        iced_core::mouse::Button::Left,
+    ))]);
+
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::Action1]);
+}
+
+/// A context menu over a large button, scaled with a `float`, whose menu has a
+/// button too.
+fn context_menu_over_a_large_float() -> iced::Element<'static, Message> {
+    let underlay = iced_widget::float(
+        button(Text::new("Zoomed"))
+            .width(600)
+            .height(400)
+            .on_press(Message::Other),
+    )
+    .scale(1.1);
+
+    ContextMenu::new(underlay, || {
+        create_button("Choice", Message::Action2).boxed()
+    })
+    .boxed()
+}
+
+/// Right clicks at the given position.
+fn right_click(ui: &mut iced_test::Simulator<'_, Message>, position: iced::Point) {
+    ui.point_at(position);
+    simulate_right_click_at(ui, position.x, position.y);
+}
+
+/// The bounds of the menu button.
+fn choice_bounds(ui: &mut iced_test::Simulator<'_, Message>) -> iced::Rectangle {
+    ui.find("Choice")
+        .expect("the menu is open")
+        .visible_bounds()
+        .expect("the menu is visible")
+}
+
+#[test]
+fn context_menu_stays_when_its_menu_is_right_clicked_over_a_float() {
+    let (app, _) = App::new(context_menu_over_a_large_float);
+    let mut ui = simulator(&app);
+
+    right_click(&mut ui, iced::Point::new(300.0, 200.0));
+    let opened = choice_bounds(&mut ui);
+
+    right_click(&mut ui, opened.center());
+
+    assert_eq!(choice_bounds(&mut ui), opened, "the menu did not move");
+}
+
+#[test]
+fn context_menu_moves_when_a_float_is_right_clicked_again() {
+    let (app, _) = App::new(context_menu_over_a_large_float);
+    let mut ui = simulator(&app);
+
+    right_click(&mut ui, iced::Point::new(300.0, 200.0));
+    let opened = choice_bounds(&mut ui);
+
+    right_click(&mut ui, iced::Point::new(100.0, 100.0));
+    let moved = choice_bounds(&mut ui);
+
+    assert_eq!(moved.x, opened.x - 200.0);
+    assert_eq!(moved.y, opened.y - 100.0);
+}
+
+#[test]
+fn context_menu_items_over_a_float_do_not_click_it() {
+    let (app, _) = App::new(context_menu_over_a_large_float);
+    let mut ui = simulator(&app);
+
+    right_click(&mut ui, iced::Point::new(300.0, 200.0));
+    let _ = ui.click("Choice").expect("the menu button is clicked");
+
+    assert_eq!(
+        ui.into_messages().collect::<Vec<_>>(),
+        [Message::Action2],
+        "only the menu button was clicked"
+    );
 }

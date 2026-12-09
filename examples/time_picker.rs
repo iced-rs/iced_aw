@@ -2,6 +2,9 @@
 //
 // It was written by Kaiden42 <gitlab@tinysn.com>
 
+#[path = "shared/screenshot.rs"]
+mod screenshot;
+use iced::Widget;
 use iced::{
     Alignment, Element, Length,
     widget::{Button, Container, Row, Text},
@@ -10,13 +13,14 @@ use iced_aw::ICED_AW_FONT_BYTES;
 use iced_aw::{TimePicker, time_picker::Time};
 
 fn main() -> iced::Result {
-    iced::application(
+    let application = iced::application(
         TimePickerExample::default,
         TimePickerExample::update,
         TimePickerExample::view,
     )
-    .font(ICED_AW_FONT_BYTES)
-    .run()
+    .fonts([ICED_AW_FONT_BYTES]);
+
+    screenshot::run(application, &[screenshot::Step::Click("Set Time")])
 }
 
 #[derive(Clone, Debug)]
@@ -64,14 +68,14 @@ impl TimePickerExample {
         let row = Row::new()
             .align_y(Alignment::Center)
             .spacing(10)
-            .push(timepicker)
-            .push(Text::new(format!("Time: {}", self.time)));
+            .push(timepicker.boxed())
+            .push(Text::new(format!("Time: {}", self.time)).boxed());
 
         Container::new(row)
             .center_x(Length::Fill)
             .center_y(Length::Fill)
             .width(Length::Fill)
             .height(Length::Fill)
-            .into()
+            .boxed()
     }
 }

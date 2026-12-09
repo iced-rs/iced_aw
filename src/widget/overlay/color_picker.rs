@@ -4,20 +4,20 @@
 
 use crate::{
     color_picker,
-    core::{
-        color::{HexString, Hsv},
-        overlay::Position,
+    core::color::{HexString, Hsv},
+    style::{
+        self,
+        color_picker::{Status, Style},
     },
-    style::{self, Status, color_picker::Style, style_state::StyleState},
 };
 
 use crate::iced_aw_font::advanced_text::{cancel, ok};
 use iced_core::{
-    Alignment, Border, Color, Element, Event, Layout, Length, Overlay, Padding, Pixels, Point,
-    Rectangle, Renderer as _, Shell, Size, Text, Vector, Widget,
+    Alignment, Border, Color, Event, Length, Overlay, Padding, Pixels, Point, Rectangle,
+    Renderer as _, Shell, Size, Text, Vector, Widget,
     alignment::{Horizontal, Vertical},
     event, keyboard,
-    layout::{Limits, Node},
+    layout::Limits,
     mouse::{self, Cursor},
     overlay, renderer,
     text::Renderer as _,
@@ -28,9 +28,12 @@ use iced_widget::{
     Button, Column, Renderer, Row,
     canvas::{self, LineCap, Path, Stroke},
     graphics::geometry::Renderer as _,
+    space,
     text::{self, Wrapping},
 };
 use std::collections::HashMap;
+
+use super::node::{Node, NodeLayout, layout_widget, measure};
 
 /// The padding around the elements.
 const PADDING: Padding = Padding::new(10.0);
@@ -51,15 +54,15 @@ const RGBA_STEP: i16 = 1;
 pub struct ColorPickerOverlay<'a, 'b, Message, Theme>
 where
     Message: Clone,
-    Theme: style::color_picker::Catalog + iced_widget::button::Catalog,
+    Theme: style::color_picker::Catalog + iced_widget::button::Catalog + iced_widget::text::Catalog,
     'b: 'a,
 {
     /// The state of the [`ColorPickerOverlay`].
     state: &'a mut State,
     /// The cancel button of the [`ColorPickerOverlay`].
-    cancel_button: Button<'a, Message, Theme, Renderer>,
+    cancel_button: &'a mut Button<'b, Message, iced_widget::Text<'b, Theme>, Theme>,
     /// The submit button of the [`ColorPickerOverlay`].
-    submit_button: Button<'a, Message, Theme, Renderer>,
+    submit_button: &'a mut Button<'b, Message, iced_widget::Text<'b, Theme>, Theme>,
     /// The function that produces a message when the submit button of the [`ColorPickerOverlay`].
     on_submit: &'a dyn Fn(Color) -> Message,
     /// Optional function that produces a message when the color changes during selection (real-time updates).
@@ -71,6 +74,10 @@ where
     /// The reference to the tree holding the state of this overlay.
     tree: &'a mut Tree,
     viewport: Rectangle,
+    /// The layout of the overlay, computed when it is created.
+    node: Node,
+    /// The size of the window the overlay is shown in.
+    window: Size,
 }
 
 impl<'a, 'b, Message, Theme> ColorPickerOverlay<'a, 'b, Message, Theme>
@@ -86,7 +93,7 @@ where
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         state: &'a mut color_picker::State,
-        on_cancel: Message,
+        buttons: &'a mut [Button<'b, Message, iced_widget::Text<'b, Theme>, Theme>; 2],
         on_submit: &'a dyn Fn(Color) -> Message,
         on_color_change: Option<&'a dyn Fn(Color) -> Message>,
         position: Point,
@@ -96,39 +103,32 @@ where
     ) -> Self {
         let color_picker::State { overlay_state, .. } = state;
 
-        let (cancel_content, cancel_font, _cancel_shaping) = cancel();
-        let (submit_content, submit_font, _submit_shaping) = ok();
+        let [cancel_button, submit_button] = buttons;
 
         ColorPickerOverlay {
             state: overlay_state,
-            cancel_button: Button::new(
-                iced_widget::Text::new(cancel_content)
-                    .align_x(Horizontal::Center)
-                    .width(Length::Fill)
-                    .font(cancel_font),
-            )
-            .width(Length::Fill)
-            .on_press(on_cancel.clone()),
-            submit_button: Button::new(
-                iced_widget::Text::new(submit_content)
-                    .align_x(Horizontal::Center)
-                    .width(Length::Fill)
-                    .font(submit_font),
-            )
-            .width(Length::Fill)
-            .on_press(on_cancel), // Sending a fake message
+            cancel_button,
+            submit_button,
             on_submit,
             on_color_change,
             position,
             class,
             tree,
             viewport,
+            node: Node::default(),
+            window: Size::ZERO,
         }
     }
 
     /// Turn this [`ColorPickerOverlay`] into an overlay [`Element`](overlay::Element).
     #[must_use]
-    pub fn overlay(self) -> overlay::Element<'a, Message, Theme, Renderer> {
+    pub fn overlay(
+        mut self,
+        renderer: &Renderer,
+        window: Size,
+    ) -> overlay::Element<'a, Message, Theme, Renderer> {
+        self.node = self.layout(renderer, window);
+        self.window = window;
         overlay::Element::new(Box::new(self))
     }
 
@@ -141,13 +141,12 @@ where
     fn on_event_hsv_color(
         &mut self,
         event: &Event,
-        layout: Layout<'_>,
+        layout: NodeLayout<'_>,
         cursor: Cursor,
         shell: &mut Shell<Message>,
     ) -> event::Status {
         let mut hsv_color_children = layout.children();
 
-        let hsv_color: Hsv = self.state.color.into();
         let mut color_changed = false;
 
         let sat_value_bounds = hsv_color_children
@@ -166,14 +165,10 @@ where
                         |value: u16, y: f32| ((i32::from(value) + y as i32).rem_euclid(360)) as u16;
 
                     if cursor.is_over(hue_bounds) {
-                        self.state.color = Color {
-                            a: self.state.color.a,
-                            ..Hsv {
-                                hue: move_value(hsv_color.hue, *y),
-                                ..hsv_color
-                            }
-                            .into()
-                        };
+                        self.state.set_hsv(Hsv {
+                            hue: move_value(self.state.hsv.hue, *y),
+                            ..self.state.hsv
+                        });
                         color_changed = true;
                     }
                 }
@@ -196,51 +191,14 @@ where
             _ => {}
         }
 
-        let calc_percentage_sat =
-            |cursor_position: Point| (cursor_position.x.max(0.0) / sat_value_bounds.width).min(1.0);
-
-        let calc_percentage_value = |cursor_position: Point| {
-            (cursor_position.y.max(0.0) / sat_value_bounds.height).min(1.0)
+        let dragged = match self.state.color_bar_dragged {
+            ColorBarDragged::SatValue => Some(sat_value_bounds),
+            ColorBarDragged::Hue => Some(hue_bounds),
+            _ => None,
         };
 
-        let calc_hue = |cursor_position: Point| {
-            ((cursor_position.x.max(0.0) / hue_bounds.width).min(1.0) * 360.0) as u16
-        };
-
-        match self.state.color_bar_dragged {
-            ColorBarDragged::SatValue => {
-                self.state.color = Color {
-                    a: self.state.color.a,
-                    ..Hsv {
-                        saturation: cursor
-                            .position_in(sat_value_bounds)
-                            .map(calc_percentage_sat)
-                            .unwrap_or_default(),
-                        value: cursor
-                            .position_in(sat_value_bounds)
-                            .map(calc_percentage_value)
-                            .unwrap_or_default(),
-                        ..hsv_color
-                    }
-                    .into()
-                };
-                color_changed = true;
-            }
-            ColorBarDragged::Hue => {
-                self.state.color = Color {
-                    a: self.state.color.a,
-                    ..Hsv {
-                        hue: cursor
-                            .position_in(hue_bounds)
-                            .map(calc_hue)
-                            .unwrap_or_default(),
-                        ..hsv_color
-                    }
-                    .into()
-                };
-                color_changed = true;
-            }
-            _ => {}
+        if let Some(bounds) = dragged {
+            color_changed |= self.state.drag(cursor, bounds);
         }
 
         if color_changed {
@@ -248,6 +206,9 @@ where
             if let Some(on_color_change) = self.on_color_change {
                 shell.publish(on_color_change(self.state.color));
             }
+        }
+
+        if color_changed || dragged.is_some() {
             event::Status::Captured
         } else {
             event::Status::Ignored
@@ -259,7 +220,7 @@ where
     fn on_event_rgba_color(
         &mut self,
         event: &Event,
-        layout: Layout<'_>,
+        layout: NodeLayout<'_>,
         cursor: Cursor,
         shell: &mut Shell<Message>,
     ) -> event::Status {
@@ -313,32 +274,34 @@ where
                         //|value: f32, y: f32| (value * 255.0 + y).clamp(0.0, 255.0) / 255.0;
                         |value: f32, y: f32| value.mul_add(255.0, y).clamp(0.0, 255.0) / 255.0;
 
+                    let color = self.state.color;
+
                     if cursor.is_over(red_bar_bounds) {
-                        self.state.color = Color {
-                            r: move_value(self.state.color.r, *y),
-                            ..self.state.color
-                        };
+                        self.state.set_color(Color {
+                            r: move_value(color.r, *y),
+                            ..color
+                        });
                         color_changed = true;
                     }
                     if cursor.is_over(green_bar_bounds) {
-                        self.state.color = Color {
-                            g: move_value(self.state.color.g, *y),
-                            ..self.state.color
-                        };
+                        self.state.set_color(Color {
+                            g: move_value(color.g, *y),
+                            ..color
+                        });
                         color_changed = true;
                     }
                     if cursor.is_over(blue_bar_bounds) {
-                        self.state.color = Color {
-                            b: move_value(self.state.color.b, *y),
-                            ..self.state.color
-                        };
+                        self.state.set_color(Color {
+                            b: move_value(color.b, *y),
+                            ..color
+                        });
                         color_changed = true;
                     }
                     if cursor.is_over(alpha_bar_bounds) {
-                        self.state.color = Color {
-                            a: move_value(self.state.color.a, *y),
-                            ..self.state.color
-                        };
+                        self.state.set_color(Color {
+                            a: move_value(color.a, *y),
+                            ..color
+                        });
                         color_changed = true;
                     }
                 }
@@ -369,52 +332,16 @@ where
             _ => {}
         }
 
-        let calc_percentage = |bounds: Rectangle, cursor_position: Point| {
-            (cursor_position.x.max(0.0) / bounds.width).min(1.0)
+        let dragged = match self.state.color_bar_dragged {
+            ColorBarDragged::Red => Some(red_bar_bounds),
+            ColorBarDragged::Green => Some(green_bar_bounds),
+            ColorBarDragged::Blue => Some(blue_bar_bounds),
+            ColorBarDragged::Alpha => Some(alpha_bar_bounds),
+            _ => None,
         };
 
-        match self.state.color_bar_dragged {
-            ColorBarDragged::Red => {
-                self.state.color = Color {
-                    r: cursor
-                        .position_in(red_bar_bounds)
-                        .map(|position| calc_percentage(red_bar_bounds, position))
-                        .unwrap_or_default(),
-                    ..self.state.color
-                };
-                color_changed = true;
-            }
-            ColorBarDragged::Green => {
-                self.state.color = Color {
-                    g: cursor
-                        .position_in(green_bar_bounds)
-                        .map(|position| calc_percentage(green_bar_bounds, position))
-                        .unwrap_or_default(),
-                    ..self.state.color
-                };
-                color_changed = true;
-            }
-            ColorBarDragged::Blue => {
-                self.state.color = Color {
-                    b: cursor
-                        .position_in(blue_bar_bounds)
-                        .map(|position| calc_percentage(blue_bar_bounds, position))
-                        .unwrap_or_default(),
-                    ..self.state.color
-                };
-                color_changed = true;
-            }
-            ColorBarDragged::Alpha => {
-                self.state.color = Color {
-                    a: cursor
-                        .position_in(alpha_bar_bounds)
-                        .map(|position| calc_percentage(alpha_bar_bounds, position))
-                        .unwrap_or_default(),
-                    ..self.state.color
-                };
-                color_changed = true;
-            }
-            _ => {}
+        if let Some(bounds) = dragged {
+            color_changed |= self.state.drag(cursor, bounds);
         }
 
         if color_changed {
@@ -422,6 +349,9 @@ where
             if let Some(on_color_change) = self.on_color_change {
                 shell.publish(on_color_change(self.state.color));
             }
+        }
+
+        if color_changed || dragged.is_some() {
             event::Status::Captured
         } else {
             event::Status::Ignored
@@ -446,8 +376,7 @@ where
                 // TODO: maybe place this better
                 self.clear_cache();
             } else {
-                let sat_value_handle = |key_code: &keyboard::Key, color: &mut Color| {
-                    let mut hsv_color: Hsv = (*color).into();
+                let sat_value_handle = |key_code: &keyboard::Key, hsv_color: &mut Hsv| {
                     let mut status = event::Status::Ignored;
 
                     match key_code {
@@ -473,15 +402,10 @@ where
                     hsv_color.saturation = hsv_color.saturation.clamp(0.0, 1.0);
                     hsv_color.value = hsv_color.value.clamp(0.0, 1.0);
 
-                    *color = Color {
-                        a: color.a,
-                        ..hsv_color.into()
-                    };
                     status
                 };
 
-                let hue_handle = |key_code: &keyboard::Key, color: &mut Color| {
-                    let mut hsv_color: Hsv = (*color).into();
+                let hue_handle = |key_code: &keyboard::Key, hsv_color: &mut Hsv| {
                     let mut status = event::Status::Ignored;
 
                     let mut value = i32::from(hsv_color.hue);
@@ -503,11 +427,6 @@ where
                     }
 
                     hsv_color.hue = value.rem_euclid(360) as u16;
-
-                    *color = Color {
-                        a: color.a,
-                        ..hsv_color.into()
-                    };
 
                     status
                 };
@@ -537,12 +456,31 @@ where
                 };
 
                 match self.state.focus {
-                    Focus::SatValue => status = sat_value_handle(key, &mut self.state.color),
-                    Focus::Hue => status = hue_handle(key, &mut self.state.color),
-                    Focus::Red => status = rgba_bar_handle(key, &mut self.state.color.r),
-                    Focus::Green => status = rgba_bar_handle(key, &mut self.state.color.g),
-                    Focus::Blue => status = rgba_bar_handle(key, &mut self.state.color.b),
-                    Focus::Alpha => status = rgba_bar_handle(key, &mut self.state.color.a),
+                    Focus::SatValue | Focus::Hue => {
+                        let mut hsv = self.state.hsv;
+
+                        status = if self.state.focus == Focus::SatValue {
+                            sat_value_handle(key, &mut hsv)
+                        } else {
+                            hue_handle(key, &mut hsv)
+                        };
+
+                        if status == event::Status::Captured {
+                            self.state.set_hsv(hsv);
+                        }
+                    }
+                    Focus::Red | Focus::Green | Focus::Blue | Focus::Alpha => {
+                        let mut color = self.state.color;
+                        let value = match self.state.focus {
+                            Focus::Red => &mut color.r,
+                            Focus::Green => &mut color.g,
+                            Focus::Blue => &mut color.b,
+                            _ => &mut color.a,
+                        };
+
+                        status = rgba_bar_handle(key, value);
+                        self.state.set_color(color);
+                    }
                     _ => {}
                 }
 
@@ -564,8 +502,7 @@ where
     }
 }
 
-impl<'a, Message, Theme> Overlay<Message, Theme, Renderer>
-    for ColorPickerOverlay<'a, '_, Message, Theme>
+impl<'a, Message, Theme> ColorPickerOverlay<'a, '_, Message, Theme>
 where
     Message: 'static + Clone,
     Theme: 'a
@@ -573,6 +510,7 @@ where
         + iced_widget::button::Catalog
         + iced_widget::text::Catalog,
 {
+    /// Lays out the overlay in a window of the given size.
     fn layout(&mut self, renderer: &Renderer, bounds: Size) -> Node {
         let (max_width, max_height) = if bounds.width > bounds.height {
             (600.0, 300.0)
@@ -585,18 +523,38 @@ where
             .width(Length::Fill.max(max_width))
             .height(Length::Fill.max(max_height));
 
+        // The trees of the buttons come first.
+        if self.tree.children.len() < 2 {
+            self.tree.children.resize_with(2, Tree::empty);
+        }
+        Tree::diff::<Message, Theme, Renderer>(
+            &mut self.tree.children[0],
+            &mut *self.cancel_button,
+        );
+        Tree::diff::<Message, Theme, Renderer>(
+            &mut self.tree.children[1],
+            &mut *self.submit_button,
+        );
+
+        let fill = || space().width(Length::Fill).height(Length::Fill);
         let divider = if bounds.width > bounds.height {
-            Row::<(), Theme, Renderer>::new()
-                .spacing(SPACING)
-                .push(Row::new().width(Length::Fill).height(Length::Fill))
-                .push(Row::new().width(Length::Fill).height(Length::Fill))
-                .layout(self.tree, renderer, &limits)
+            measure::<(), Theme, Renderer>(
+                Row::from_vec(vec![fill(), fill()])
+                    .spacing(SPACING)
+                    .width(Length::Fill)
+                    .height(Length::Fill),
+                renderer,
+                &limits,
+            )
         } else {
-            Column::<(), Theme, Renderer>::new()
-                .spacing(SPACING)
-                .push(Row::new().width(Length::Fill).height(Length::Fill))
-                .push(Row::new().width(Length::Fill).height(Length::Fill))
-                .layout(self.tree, renderer, &limits)
+            measure::<(), Theme, Renderer>(
+                Column::from_vec(vec![fill(), fill()])
+                    .spacing(SPACING)
+                    .width(Length::Fill)
+                    .height(Length::Fill),
+                renderer,
+                &limits,
+            )
         };
 
         let mut divider_children = divider.children().iter();
@@ -634,15 +592,26 @@ where
         node.center_and_bounce(self.position, bounds);
         node
     }
+}
 
+impl<'a, Message, Theme> Overlay<Message, Theme, Renderer>
+    for ColorPickerOverlay<'a, '_, Message, Theme>
+where
+    Message: 'static + Clone,
+    Theme: 'a
+        + style::color_picker::Catalog
+        + iced_widget::button::Catalog
+        + iced_widget::text::Catalog,
+{
     fn update(
         &mut self,
         event: &Event,
-        layout: Layout<'_>,
         cursor: Cursor,
         renderer: &Renderer,
         shell: &mut Shell<Message>,
     ) {
+        let node = self.node.clone();
+        let layout = NodeLayout::new(&node);
         if event::Status::Captured == self.on_event_keyboard(event, shell) {
             self.clear_cache();
             shell.capture_event();
@@ -670,7 +639,7 @@ where
             .expect("widget: Layout should have a RGBA color layout");
         let rgba_color_status = self.on_event_rgba_color(event, rgba_color_layout, cursor, shell);
 
-        let mut fake_messages: Vec<Message> = Vec::new();
+        let mut fake_messages = iced_core::shell::Bus::<Message>::new();
 
         // ----------- Text input ----------------------
         let _text_input_layout = block2_children
@@ -684,7 +653,7 @@ where
         self.cancel_button.update(
             &mut self.tree.children[0],
             event,
-            cancel_button_layout,
+            cancel_button_layout.to_layout(),
             cursor,
             renderer,
             shell,
@@ -697,7 +666,7 @@ where
         self.submit_button.update(
             &mut self.tree.children[1],
             event,
-            submit_button_layout,
+            submit_button_layout.to_layout(),
             cursor,
             renderer,
             &mut shell.local(&mut fake_messages),
@@ -720,12 +689,8 @@ where
         }
     }
 
-    fn mouse_interaction(
-        &self,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        renderer: &Renderer,
-    ) -> mouse::Interaction {
+    fn mouse_interaction(&self, cursor: mouse::Cursor, renderer: &Renderer) -> mouse::Interaction {
+        let layout = NodeLayout::new(&self.node);
         let mut children = layout.children();
 
         let mouse_interaction = mouse::Interaction::default();
@@ -762,7 +727,7 @@ where
             .expect("Graphics: Layout should have a RGBA color layout");
         let mut rgba_color_children = rgba_color_layout.children();
 
-        let f = |layout: Layout<'_>, cursor: Cursor| {
+        let f = |layout: NodeLayout<'_>, cursor: Cursor| {
             let mut children = layout.children();
 
             let _label_layout = children.next();
@@ -801,7 +766,7 @@ where
             .expect("Graphics: Layout should have a cancel button layout for a ColorPicker");
         let cancel_mouse_interaction = self.cancel_button.mouse_interaction(
             &self.tree.children[1],
-            cancel_button_layout,
+            cancel_button_layout.to_layout(),
             cursor,
             &self.viewport,
             renderer,
@@ -812,7 +777,7 @@ where
             .expect("Graphics: Layout should have a submit button layout for a ColorPicker");
         let submit_mouse_interaction = self.submit_button.mouse_interaction(
             &self.tree.children[1],
-            submit_button_layout,
+            submit_button_layout.to_layout(),
             cursor,
             &self.viewport,
             renderer,
@@ -825,12 +790,9 @@ where
             .max(submit_mouse_interaction)
     }
 
-    fn operate(
-        &mut self,
-        layout: Layout<'_>,
-        renderer: &Renderer,
-        operation: &mut dyn widget::Operation,
-    ) {
+    fn operate(&mut self, renderer: &Renderer, operation: &mut dyn widget::Operation) {
+        let node = self.node.clone();
+        let layout = NodeLayout::new(&node);
         let mut children = layout.children();
 
         // Skip block 1 (HSV color area)
@@ -847,9 +809,10 @@ where
             // Operate on cancel button
             if let Some(cancel_layout) = block2_children.next() {
                 Widget::operate(
-                    &mut self.cancel_button,
+                    &mut *self.cancel_button,
                     &mut self.tree.children[0],
-                    cancel_layout,
+                    cancel_layout.to_layout(),
+                    &self.viewport,
                     renderer,
                     operation,
                 );
@@ -858,9 +821,10 @@ where
             // Operate on submit button
             if let Some(submit_layout) = block2_children.next() {
                 Widget::operate(
-                    &mut self.submit_button,
+                    &mut *self.submit_button,
                     &mut self.tree.children[1],
-                    submit_layout,
+                    submit_layout.to_layout(),
+                    &self.viewport,
                     renderer,
                     operation,
                 );
@@ -873,79 +837,81 @@ where
         renderer: &mut Renderer,
         theme: &Theme,
         style: &renderer::Style,
-        layout: Layout<'_>,
         cursor: Cursor,
     ) {
-        let bounds = layout.bounds();
-        let mut children = layout.children();
+        let layout = NodeLayout::new(&self.node);
+        renderer.with_layer(Rectangle::with_size(self.window), |renderer| {
+            let bounds = layout.bounds();
+            let mut children = layout.children();
 
-        let mut style_sheet: HashMap<StyleState, Style> = HashMap::new();
-        let _ = style_sheet.insert(
-            StyleState::Active,
-            style::color_picker::Catalog::style(theme, self.class, Status::Active),
-        );
-        let _ = style_sheet.insert(
-            StyleState::Selected,
-            style::color_picker::Catalog::style(theme, self.class, Status::Selected),
-        );
-        let _ = style_sheet.insert(
-            StyleState::Hovered,
-            style::color_picker::Catalog::style(theme, self.class, Status::Hovered),
-        );
-        let _ = style_sheet.insert(
-            StyleState::Focused,
-            style::color_picker::Catalog::style(theme, self.class, Status::Focused),
-        );
-
-        let mut style_state = StyleState::Active;
-        if self.state.focus == Focus::Overlay {
-            style_state = style_state.max(StyleState::Focused);
-        }
-        if cursor.is_over(bounds) {
-            style_state = style_state.max(StyleState::Hovered);
-        }
-
-        if (bounds.width > 0.) && (bounds.height > 0.) {
-            renderer.fill_quad(
-                renderer::Quad {
-                    bounds,
-                    border: Border {
-                        radius: style_sheet[&style_state].border_radius.into(),
-                        width: style_sheet[&style_state].border_width,
-                        color: style_sheet[&style_state].border_color,
-                    },
-                    ..renderer::Quad::default()
-                },
-                style_sheet[&style_state].background,
+            let mut style_sheet: HashMap<Status, Style> = HashMap::new();
+            let _ = style_sheet.insert(
+                Status::Active,
+                style::color_picker::Catalog::style(theme, self.class, Status::Active),
             );
-        }
+            let _ = style_sheet.insert(
+                Status::Selected,
+                style::color_picker::Catalog::style(theme, self.class, Status::Selected),
+            );
+            let _ = style_sheet.insert(
+                Status::Hovered,
+                style::color_picker::Catalog::style(theme, self.class, Status::Hovered),
+            );
+            let _ = style_sheet.insert(
+                Status::Focused,
+                style::color_picker::Catalog::style(theme, self.class, Status::Focused),
+            );
 
-        // ----------- Block 1 ----------------------
-        let block1_layout = children
-            .next()
-            .expect("Graphics: Layout should have a 1. block layout");
-        block1(renderer, self, block1_layout, cursor, &style_sheet);
+            let mut style_state = Status::Active;
+            if self.state.focus == Focus::Overlay {
+                style_state = style_state.max(Status::Focused);
+            }
+            if cursor.is_over(bounds) {
+                style_state = style_state.max(Status::Hovered);
+            }
 
-        // ----------- Block 2 ----------------------
-        let block2_layout = children
-            .next()
-            .expect("Graphics: Layout should have a 2. block layout");
-        block2(
-            renderer,
-            self,
-            block2_layout,
-            cursor,
-            theme,
-            style,
-            &bounds,
-            &style_sheet,
-        );
+            if (bounds.width > 0.) && (bounds.height > 0.) {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds,
+                        border: Border {
+                            radius: style_sheet[&style_state].border_radius.into(),
+                            width: style_sheet[&style_state].border_width,
+                            color: style_sheet[&style_state].border_color,
+                        },
+                        ..renderer::Quad::default()
+                    },
+                    style_sheet[&style_state].background,
+                );
+            }
+
+            // ----------- Block 1 ----------------------
+            let block1_layout = children
+                .next()
+                .expect("Graphics: Layout should have a 1. block layout");
+            block1(renderer, self, block1_layout, cursor, &style_sheet);
+
+            // ----------- Block 2 ----------------------
+            let block2_layout = children
+                .next()
+                .expect("Graphics: Layout should have a 2. block layout");
+            block2(
+                renderer,
+                self,
+                block2_layout,
+                cursor,
+                theme,
+                style,
+                &bounds,
+                &style_sheet,
+            );
+        });
     }
 }
 
 /// Defines the layout of the 1. block of the color picker containing the HSV part.
 fn block1_layout<'a, Message, Theme>(
-    color_picker: &mut ColorPickerOverlay<'_, '_, Message, Theme>,
+    _color_picker: &mut ColorPickerOverlay<'_, '_, Message, Theme>,
     renderer: &Renderer,
     bounds: Rectangle,
 ) -> Node
@@ -960,19 +926,17 @@ where
         .width(Length::Fill)
         .height(Length::Fill);
 
-    let block1_node = Column::<(), Theme, Renderer>::new()
+    let block1_node = measure::<(), Theme, Renderer>(
+        Column::from_vec(vec![
+            space().width(Length::Fill).height(Length::FillPortion(7)),
+            space().width(Length::Fill).height(Length::FillPortion(1)),
+        ])
         .spacing(PADDING.y() / 2.) // Average vertical padding
-        .push(
-            Row::new()
-                .width(Length::Fill)
-                .height(Length::FillPortion(7)),
-        )
-        .push(
-            Row::new()
-                .width(Length::Fill)
-                .height(Length::FillPortion(1)),
-        )
-        .layout(color_picker.tree, renderer, &block1_limits);
+        .width(Length::Fill)
+        .height(Length::Fill),
+        renderer,
+        &block1_limits,
+    );
 
     block1_node.move_to(Point::new(bounds.x + PADDING.left, bounds.y + PADDING.top))
 }
@@ -996,7 +960,8 @@ where
 
     // Pre-Buttons TODO: get rid of it
     let cancel_limits = block2_limits;
-    let cancel_button = color_picker.cancel_button.layout(
+    let cancel_button = layout_widget(
+        &mut *color_picker.cancel_button,
         &mut color_picker.tree.children[0],
         renderer,
         &cancel_limits,
@@ -1004,10 +969,11 @@ where
 
     let hex_text_limits = block2_limits;
 
-    let mut hex_text_layout = Row::<Message, Theme, Renderer>::new()
-        .width(Length::Fill)
-        .height(Length::Fixed(renderer.default_size().0 + PADDING.y()))
-        .layout(color_picker.tree, renderer, &hex_text_limits);
+    let mut hex_text_layout = Node::new(hex_text_limits.resolve(
+        Length::Fill,
+        Length::Fixed(renderer.text_size().0 + PADDING.y()),
+        Size::ZERO,
+    ));
 
     let block2_limits = block2_limits.shrink(Size::new(
         0.0,
@@ -1015,47 +981,32 @@ where
     ));
 
     // RGBA Colors
-    let mut rgba_colors: Column<'_, Message, Theme, Renderer> =
-        Column::<Message, Theme, Renderer>::new();
-
-    for _ in 0..4 {
-        rgba_colors = rgba_colors.push(
-            Row::new()
-                .align_y(Alignment::Center)
-                .spacing(SPACING)
-                .padding(PADDING)
+    let rgba_row = || {
+        Row::from_vec(vec![
+            widget::Text::new("X:")
+                .align_x(Horizontal::Center)
+                .align_y(Vertical::Center)
+                ._boxed(),
+            space()
+                .width(Length::FillPortion(5))
                 .height(Length::Fill)
-                .push(
-                    widget::Text::new("X:")
-                        .align_x(Horizontal::Center)
-                        .align_y(Vertical::Center),
-                )
-                .push(
-                    Row::new()
-                        .width(Length::FillPortion(5))
-                        .height(Length::Fill),
-                )
-                .push(
-                    widget::Text::new("XXX")
-                        .align_x(Horizontal::Center)
-                        .align_y(Vertical::Center),
-                ),
-        );
-    }
-    let mut element: Element<Message, Theme, Renderer> = Element::new(rgba_colors);
-    let rgba_tree = if let Some(child_tree) = color_picker.tree.children.get_mut(2) {
-        child_tree.diff(element.as_widget_mut());
-        child_tree
-    } else {
-        let mut child_tree = Tree::new(element.as_widget());
-        element.as_widget_mut().diff(&mut child_tree);
-        color_picker.tree.children.insert(2, child_tree);
-        &mut color_picker.tree.children[2]
+                ._boxed(),
+            widget::Text::new("XXX")
+                .align_x(Horizontal::Center)
+                .align_y(Vertical::Center)
+                ._boxed(),
+        ])
+        .align_y(Alignment::Center)
+        .spacing(SPACING)
+        .padding(PADDING)
+        .width(Length::Fill)
+        .height(Length::Fill)
     };
+    let rgba_colors = Column::from_vec((0..4).map(|_| rgba_row()).collect())
+        .width(Length::Fill)
+        .height(Length::Fill);
 
-    let mut rgba_colors = element
-        .as_widget_mut()
-        .layout(rgba_tree, renderer, &block2_limits);
+    let mut rgba_colors = measure::<(), Theme, Renderer>(rgba_colors, renderer, &block2_limits);
 
     let rgba_bounds = rgba_colors.bounds();
     rgba_colors = rgba_colors.move_to(Point::new(
@@ -1075,14 +1026,16 @@ where
     let button_max_width = ((rgba_bounds.width / 2.0) - BUTTON_SPACING.0).max(0.0);
 
     let cancel_limits = block2_limits.width(Length::Fill.max(button_max_width));
-    let mut cancel_button = color_picker.cancel_button.layout(
+    let mut cancel_button = layout_widget(
+        &mut *color_picker.cancel_button,
         &mut color_picker.tree.children[0],
         renderer,
         &cancel_limits,
     );
 
     let submit_limits = block2_limits.width(Length::Fill.max(button_max_width));
-    let mut submit_button = color_picker.submit_button.layout(
+    let mut submit_button = layout_widget(
+        &mut *color_picker.submit_button,
         &mut color_picker.tree.children[1],
         renderer,
         &submit_limits,
@@ -1119,9 +1072,9 @@ where
 fn block1<Message, Theme>(
     renderer: &mut Renderer,
     color_picker: &ColorPickerOverlay<'_, '_, Message, Theme>,
-    layout: Layout<'_>,
+    layout: NodeLayout<'_>,
     cursor: Cursor,
-    style_sheet: &HashMap<StyleState, Style>,
+    style_sheet: &HashMap<Status, Style>,
 ) where
     Message: Clone,
     Theme: style::color_picker::Catalog + iced_widget::button::Catalog + iced_widget::text::Catalog,
@@ -1146,14 +1099,14 @@ fn block1<Message, Theme>(
 fn block2<Message, Theme>(
     renderer: &mut Renderer,
     color_picker: &ColorPickerOverlay<'_, '_, Message, Theme>,
-    layout: Layout<'_>,
+    layout: NodeLayout<'_>,
     cursor: Cursor,
     theme: &Theme,
     style: &renderer::Style,
     viewport: &Rectangle,
-    style_sheet: &HashMap<StyleState, Style>,
+    style_sheet: &HashMap<Status, Style>,
 ) where
-    Message: Clone,
+    Message: 'static + Clone,
     Theme: style::color_picker::Catalog + iced_widget::button::Catalog + iced_widget::text::Catalog,
 {
     // ----------- Block 2 ----------------------
@@ -1197,7 +1150,7 @@ fn block2<Message, Theme>(
         renderer,
         theme,
         style,
-        cancel_button_layout,
+        cancel_button_layout.to_layout(),
         cursor,
         viewport,
     );
@@ -1211,7 +1164,7 @@ fn block2<Message, Theme>(
         renderer,
         theme,
         style,
-        submit_button_layout,
+        submit_button_layout.to_layout(),
         cursor,
         viewport,
     );
@@ -1224,9 +1177,9 @@ fn block2<Message, Theme>(
                 renderer::Quad {
                     bounds,
                     border: Border {
-                        radius: style_sheet[&StyleState::Focused].border_radius.into(),
-                        width: style_sheet[&StyleState::Focused].border_width,
-                        color: style_sheet[&StyleState::Focused].border_color,
+                        radius: style_sheet[&Status::Focused].border_radius.into(),
+                        width: style_sheet[&Status::Focused].border_width,
+                        color: style_sheet[&Status::Focused].border_color,
                     },
                     ..renderer::Quad::default()
                 },
@@ -1242,9 +1195,9 @@ fn block2<Message, Theme>(
                 renderer::Quad {
                     bounds,
                     border: Border {
-                        radius: style_sheet[&StyleState::Focused].border_radius.into(),
-                        width: style_sheet[&StyleState::Focused].border_width,
-                        color: style_sheet[&StyleState::Focused].border_color,
+                        radius: style_sheet[&Status::Focused].border_radius.into(),
+                        width: style_sheet[&Status::Focused].border_width,
+                        color: style_sheet[&Status::Focused].border_color,
                     },
                     ..renderer::Quad::default()
                 },
@@ -1260,25 +1213,25 @@ fn block2<Message, Theme>(
 fn hsv_color<Message, Theme>(
     renderer: &mut Renderer,
     color_picker: &ColorPickerOverlay<'_, '_, Message, Theme>,
-    layout: Layout<'_>,
+    layout: NodeLayout<'_>,
     cursor: Cursor,
-    style_sheet: &HashMap<StyleState, Style>,
+    style_sheet: &HashMap<Status, Style>,
 ) where
     Message: Clone,
     Theme: style::color_picker::Catalog + iced_widget::button::Catalog + iced_widget::text::Catalog,
 {
     let mut hsv_color_children = layout.children();
-    let hsv_color: Hsv = color_picker.state.color.into();
+    let hsv_color = color_picker.state.hsv;
 
     let sat_value_layout = hsv_color_children
         .next()
         .expect("Graphics: Layout should have a sat/value layout");
-    let mut sat_value_style_state = StyleState::Active;
+    let mut sat_value_style_state = Status::Active;
     if color_picker.state.focus == Focus::SatValue {
-        sat_value_style_state = sat_value_style_state.max(StyleState::Focused);
+        sat_value_style_state = sat_value_style_state.max(Status::Focused);
     }
     if cursor.is_over(sat_value_layout.bounds()) {
-        sat_value_style_state = sat_value_style_state.max(StyleState::Hovered);
+        sat_value_style_state = sat_value_style_state.max(Status::Hovered);
     }
 
     let geometry = color_picker.state.sat_value_canvas_cache.draw(
@@ -1361,12 +1314,12 @@ fn hsv_color<Message, Theme>(
     let hue_layout = hsv_color_children
         .next()
         .expect("Graphics: Layout should have a hue layout");
-    let mut hue_style_state = StyleState::Active;
+    let mut hue_style_state = Status::Active;
     if color_picker.state.focus == Focus::Hue {
-        hue_style_state = hue_style_state.max(StyleState::Focused);
+        hue_style_state = hue_style_state.max(Status::Focused);
     }
     if cursor.is_over(hue_layout.bounds()) {
-        hue_style_state = hue_style_state.max(StyleState::Hovered);
+        hue_style_state = hue_style_state.max(Status::Hovered);
     }
 
     let geometry =
@@ -1441,17 +1394,17 @@ fn hsv_color<Message, Theme>(
 #[allow(clippy::too_many_lines)]
 fn rgba_color(
     renderer: &mut Renderer,
-    layout: Layout<'_>,
+    layout: NodeLayout<'_>,
     color: &Color,
     cursor: Cursor,
     style: &renderer::Style,
-    style_sheet: &HashMap<StyleState, Style>,
+    style_sheet: &HashMap<Status, Style>,
     focus: Focus,
 ) {
     let mut rgba_color_children = layout.children();
 
     let f = |renderer: &mut Renderer,
-             layout: Layout,
+             layout: NodeLayout<'_>,
              label: &str,
              color: Color,
              value: f32,
@@ -1474,8 +1427,8 @@ fn rgba_color(
             Text {
                 content: label.to_owned(),
                 bounds: Size::new(label_layout.bounds().width, label_layout.bounds().height),
-                size: renderer.default_size(),
-                font: renderer.default_font(),
+                size: renderer.text_size(),
+                font: renderer.font(),
                 align_x: text::Alignment::Center,
                 align_y: Vertical::Center,
                 line_height: text::LineHeight::Relative(1.3),
@@ -1495,9 +1448,9 @@ fn rgba_color(
         let bar_bounds = bar_layout.bounds();
 
         let bar_style_state = if cursor.is_over(bar_bounds) {
-            StyleState::Hovered
+            Status::Hovered
         } else {
-            StyleState::Active
+            Status::Active
         };
 
         // Bar background
@@ -1560,8 +1513,8 @@ fn rgba_color(
             Text {
                 content: format!("{}", (255.0 * value) as u8),
                 bounds: Size::new(value_layout.bounds().width, value_layout.bounds().height),
-                size: renderer.default_size(),
-                font: renderer.default_font(),
+                size: renderer.text_size(),
+                font: renderer.font(),
                 align_x: text::Alignment::Center,
                 align_y: Vertical::Center,
                 line_height: iced_widget::text::LineHeight::Relative(1.3),
@@ -1585,16 +1538,16 @@ fn rgba_color(
                     bounds,
                     border: Border {
                         radius: style_sheet
-                            .get(&StyleState::Focused)
+                            .get(&Status::Focused)
                             .expect("Style Sheet not found.")
                             .border_radius
                             .into(),
                         width: style_sheet
-                            .get(&StyleState::Focused)
+                            .get(&Status::Focused)
                             .expect("Style Sheet not found.")
                             .border_width,
                         color: style_sheet
-                            .get(&StyleState::Focused)
+                            .get(&Status::Focused)
                             .expect("Style Sheet not found.")
                             .border_color,
                     },
@@ -1669,19 +1622,19 @@ fn rgba_color(
 /// Draws the hex text representation of the color.
 fn hex_text(
     renderer: &mut Renderer,
-    layout: Layout<'_>,
+    layout: NodeLayout<'_>,
     color: &Color,
     cursor: Cursor,
     _style: &renderer::Style,
-    style_sheet: &HashMap<StyleState, Style>,
+    style_sheet: &HashMap<Status, Style>,
     _focus: Focus,
 ) {
     let hsv: Hsv = (*color).into();
 
     let hex_text_style_state = if cursor.is_over(layout.bounds()) {
-        StyleState::Hovered
+        Status::Hovered
     } else {
-        StyleState::Active
+        Status::Active
     };
 
     let bounds = layout.bounds();
@@ -1704,8 +1657,8 @@ fn hex_text(
         Text {
             content: color.as_hex_string(),
             bounds: Size::new(bounds.width, bounds.height),
-            size: renderer.default_size(),
-            font: renderer.default_font(),
+            size: renderer.text_size(),
+            font: renderer.font(),
             align_x: text::Alignment::Center,
             align_y: Vertical::Center,
             line_height: text::LineHeight::Relative(1.3),
@@ -1732,7 +1685,16 @@ fn hex_text(
 #[derive(Debug)]
 pub struct State {
     /// The selected color of the [`ColorPickerOverlay`].
+    ///
+    /// Set it with [`State::set_color`] or [`State::set_hsv`], which keep it
+    /// and [`State::hsv`] in step.
     pub(crate) color: Color,
+    /// The selected color in HSV, which the HSV area shows and changes.
+    ///
+    /// The picker keeps it, rather than computing it from [`State::color`],
+    /// because the hue of a gray and the saturation of black are lost in RGB,
+    /// and converting back and forth makes the hue drift.
+    pub(crate) hsv: Hsv,
     /// The color used to initialize [`ColorPickerOverlay`].
     pub(crate) initial_color: Color,
     /// The cache of the sat/value canvas of the [`ColorPickerOverlay`].
@@ -1753,9 +1715,74 @@ impl State {
     pub fn new(color: Color) -> Self {
         Self {
             color,
+            hsv: color.into(),
             initial_color: color,
             ..Self::default()
         }
+    }
+
+    /// Sets the color, and the HSV color from it when its red, green or blue
+    /// changed. The hue of a gray, and the saturation of black, are not in the
+    /// color, so they stay as they were.
+    pub(crate) fn set_color(&mut self, color: Color) {
+        if (color.r, color.g, color.b) != (self.color.r, self.color.g, self.color.b) {
+            let mut hsv = Hsv::from(color);
+
+            if hsv.value == 0.0 {
+                hsv.saturation = self.hsv.saturation;
+            }
+            if hsv.value == 0.0 || hsv.saturation == 0.0 {
+                hsv.hue = self.hsv.hue;
+            }
+
+            self.hsv = hsv;
+        }
+
+        self.color = color;
+    }
+
+    /// Sets the HSV color, and the color from it, which keeps its alpha.
+    pub(crate) fn set_hsv(&mut self, hsv: Hsv) {
+        self.hsv = hsv;
+        self.color = Color {
+            a: self.color.a,
+            ..hsv.into()
+        };
+    }
+
+    /// Sets the dragged area of the picker, whose bounds are given, to where
+    /// the cursor is. Past an edge of the area, the cursor counts as on that
+    /// edge, so the ends of every range can be reached. Without a cursor
+    /// position, nothing changes.
+    ///
+    /// Returns whether the color changed.
+    pub(crate) fn drag(&mut self, cursor: Cursor, bounds: Rectangle) -> bool {
+        let Some(position) = cursor.position() else {
+            return false;
+        };
+
+        let x = ((position.x - bounds.x) / bounds.width).clamp(0.0, 1.0);
+        let y = ((position.y - bounds.y) / bounds.height).clamp(0.0, 1.0);
+        let (color, hsv) = (self.color, self.hsv);
+
+        match self.color_bar_dragged {
+            ColorBarDragged::SatValue => self.set_hsv(Hsv {
+                saturation: x,
+                value: y,
+                ..hsv
+            }),
+            ColorBarDragged::Hue => self.set_hsv(Hsv {
+                hue: (x * 360.0) as u16,
+                ..hsv
+            }),
+            ColorBarDragged::Red => self.set_color(Color { r: x, ..color }),
+            ColorBarDragged::Green => self.set_color(Color { g: x, ..color }),
+            ColorBarDragged::Blue => self.set_color(Color { b: x, ..color }),
+            ColorBarDragged::Alpha => self.set_color(Color { a: x, ..color }),
+            ColorBarDragged::None => {}
+        }
+
+        self.color != color || self.hsv != hsv
     }
 
     /// Reset cached canvas when internal state is modified.
@@ -1770,7 +1797,7 @@ impl State {
     /// Synchronize the color with an externally provided value.
     pub(crate) fn force_synchronize(&mut self, color: Color) {
         self.initial_color = color;
-        self.color = color;
+        self.set_color(color);
         self.clear_cache();
     }
 }
@@ -1780,6 +1807,7 @@ impl Default for State {
         let default_color = Color::from_rgb(0.5, 0.25, 0.25);
         Self {
             color: default_color,
+            hsv: default_color.into(),
             initial_color: default_color,
             sat_value_canvas_cache: canvas::Cache::default(),
             hue_canvas_cache: canvas::Cache::default(),
@@ -1790,83 +1818,36 @@ impl Default for State {
     }
 }
 
-/// Just a workaround to pass the button states from the tree to the overlay
-#[allow(missing_debug_implementations)]
-pub struct ColorPickerOverlayButtons<'a, Message, Theme>
+/// The cancel and submit buttons of a color picker.
+///
+/// The picker keeps them, rather than its overlay, so they remember their
+/// status between frames.
+pub(crate) fn buttons<'a, Message, Theme>(
+    on_cancel: Message,
+) -> [Button<'a, Message, iced_widget::Text<'a, Theme>, Theme>; 2]
 where
-    Message: Clone,
-    Theme: style::color_picker::Catalog + iced_widget::button::Catalog,
+    Message: Clone + 'a,
+    Theme: iced_widget::button::Catalog + iced_widget::text::Catalog + 'a,
 {
-    /// The cancel button of the [`ColorPickerOverlay`].
-    cancel_button: Element<'a, Message, Theme, Renderer>,
-    /// The submit button of the [`ColorPickerOverlay`].
-    submit_button: Element<'a, Message, Theme, Renderer>,
-}
+    let (cancel_content, cancel_font, _cancel_shaping) = cancel();
+    let (submit_content, submit_font, _submit_shaping) = ok();
 
-impl<'a, Message, Theme> Default for ColorPickerOverlayButtons<'a, Message, Theme>
-where
-    Message: 'a + Clone,
-    Theme: 'a
-        + style::color_picker::Catalog
-        + iced_widget::button::Catalog
-        + iced_widget::text::Catalog,
-{
-    fn default() -> Self {
-        let (cancel_content, cancel_font, _cancel_shaping) = cancel();
-        let (submit_content, submit_font, _submit_shaping) = ok();
+    let icon = |content, font| {
+        iced_widget::Text::new(content)
+            .align_x(Horizontal::Center)
+            .width(Length::Fill)
+            .font(font)
+    };
 
-        Self {
-            cancel_button: Button::new(widget::Text::new(cancel_content).font(cancel_font)).into(),
-            submit_button: Button::new(widget::Text::new(submit_content).font(submit_font)).into(),
-        }
-    }
-}
-
-#[allow(clippy::unimplemented)]
-impl<Message, Theme> Widget<Message, Theme, Renderer>
-    for ColorPickerOverlayButtons<'_, Message, Theme>
-where
-    Message: Clone,
-    Theme: style::color_picker::Catalog + iced_widget::button::Catalog + iced_widget::text::Catalog,
-{
-    fn diff(&mut self, tree: &mut Tree) {
-        tree.diff_children(&mut [&mut self.cancel_button, &mut self.submit_button]);
-    }
-
-    fn size(&self) -> Size<Length> {
-        unimplemented!("This should never be reached!")
-    }
-
-    fn layout(&mut self, _tree: &mut Tree, _renderer: &Renderer, _limits: &Limits) -> Node {
-        unimplemented!("This should never be reached!")
-    }
-
-    fn draw(
-        &self,
-        _state: &Tree,
-        _renderer: &mut Renderer,
-        _theme: &Theme,
-        _style: &renderer::Style,
-        _layout: Layout<'_>,
-        _cursor: Cursor,
-        _viewport: &Rectangle,
-    ) {
-        unimplemented!("This should never be reached!")
-    }
-}
-
-impl<'a, Message, Theme> From<ColorPickerOverlayButtons<'a, Message, Theme>>
-    for Element<'a, Message, Theme, Renderer>
-where
-    Message: 'a + Clone,
-    Theme: 'a
-        + style::color_picker::Catalog
-        + iced_widget::button::Catalog
-        + iced_widget::text::Catalog,
-{
-    fn from(overlay: ColorPickerOverlayButtons<'a, Message, Theme>) -> Self {
-        Self::new(overlay)
-    }
+    [
+        Button::new(icon(cancel_content, cancel_font))
+            .width(Length::Fill)
+            .on_press(on_cancel.clone()),
+        // The overlay turns the press of this button into the submit message.
+        Button::new(icon(submit_content, submit_font))
+            .width(Length::Fill)
+            .on_press(on_cancel),
+    ]
 }
 
 /// The state of the currently dragged area.
@@ -1962,5 +1943,147 @@ impl Focus {
             Self::Cancel => Self::Alpha,
             Self::Submit => Self::Cancel,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bounds of the dragged area in these tests.
+    const BOUNDS: Rectangle = Rectangle {
+        x: 10.0,
+        y: 10.0,
+        width: 100.0,
+        height: 50.0,
+    };
+
+    /// A state dragging the given area, with the given HSV color.
+    fn dragging(area: ColorBarDragged, hsv: Hsv) -> State {
+        let mut state = State::default();
+        state.set_hsv(hsv);
+        state.color_bar_dragged = area;
+        state
+    }
+
+    /// The cursor at the given position.
+    fn at(x: f32, y: f32) -> Cursor {
+        Cursor::Available(Point::new(x, y))
+    }
+
+    #[test]
+    fn dragging_past_the_right_edge_selects_the_maximum() {
+        let mut state = dragging(ColorBarDragged::Red, Hsv::from_hsv(0, 0.0, 0.0));
+
+        assert!(state.drag(at(500.0, 20.0), BOUNDS));
+
+        assert_eq!(state.color, Color::from_rgb(1.0, 0.0, 0.0), "#FF0000");
+    }
+
+    #[test]
+    fn dragging_past_the_left_edge_selects_the_minimum() {
+        let mut state = dragging(ColorBarDragged::Green, Hsv::from_hsv(120, 1.0, 1.0));
+
+        assert!(state.drag(at(-500.0, 20.0), BOUNDS));
+
+        assert_eq!(state.color.g, 0.0);
+    }
+
+    #[test]
+    fn dragging_onto_the_right_edge_selects_the_maximum() {
+        let mut state = dragging(ColorBarDragged::Blue, Hsv::from_hsv(0, 0.0, 0.0));
+
+        let _ = state.drag(at(BOUNDS.x + BOUNDS.width, 20.0), BOUNDS);
+
+        assert_eq!(state.color.b, 1.0, "the right edge itself is the maximum");
+    }
+
+    #[test]
+    fn dragging_without_a_cursor_position_changes_nothing() {
+        let mut state = dragging(ColorBarDragged::Alpha, Hsv::from_hsv(0, 1.0, 1.0));
+        let color = state.color;
+
+        assert!(!state.drag(Cursor::Unavailable, BOUNDS));
+
+        assert_eq!(state.color, color);
+    }
+
+    #[test]
+    fn dragging_the_hue_past_the_right_edge_stays_at_the_edge() {
+        let mut state = dragging(ColorBarDragged::Hue, Hsv::from_hsv(180, 1.0, 1.0));
+
+        let _ = state.drag(at(500.0, 20.0), BOUNDS);
+
+        assert_eq!(state.hsv.hue, 360, "not back at the left edge");
+        assert_eq!(state.color, Color::from_rgb(1.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn dragging_the_saturation_and_value_past_the_corner_selects_both_maximums() {
+        let mut state = dragging(ColorBarDragged::SatValue, Hsv::from_hsv(120, 0.5, 0.5));
+
+        let _ = state.drag(at(500.0, 500.0), BOUNDS);
+
+        assert_eq!(state.hsv, Hsv::from_hsv(120, 1.0, 1.0));
+        assert_eq!(state.color, Color::from_rgb(0.0, 1.0, 0.0));
+    }
+
+    #[test]
+    fn a_gray_keeps_its_hue() {
+        let mut state = dragging(ColorBarDragged::SatValue, Hsv::from_hsv(200, 1.0, 1.0));
+
+        // All the way to the left: no saturation, so a gray.
+        let _ = state.drag(at(0.0, 500.0), BOUNDS);
+        assert_eq!(state.hsv.saturation, 0.0);
+
+        // And back: the hue is still there.
+        let _ = state.drag(at(500.0, 500.0), BOUNDS);
+        assert_eq!(state.hsv, Hsv::from_hsv(200, 1.0, 1.0));
+    }
+
+    #[test]
+    fn black_keeps_its_hue_and_saturation() {
+        let mut state = State::default();
+        state.set_hsv(Hsv::from_hsv(200, 0.8, 0.5));
+
+        state.set_color(Color::BLACK);
+
+        assert_eq!(state.hsv, Hsv::from_hsv(200, 0.8, 0.0));
+    }
+
+    #[test]
+    fn the_hue_does_not_drift_while_dragging_the_saturation() {
+        let mut state = dragging(ColorBarDragged::SatValue, Hsv::from_hsv(200, 0.5, 0.5));
+
+        for step in 0..100 {
+            let _ = state.drag(at(10.0 + step as f32, 10.0 + (step % 50) as f32), BOUNDS);
+        }
+
+        assert_eq!(state.hsv.hue, 200);
+    }
+
+    #[test]
+    fn changing_only_the_alpha_keeps_the_hsv_color() {
+        let mut state = State::default();
+        let hsv = Hsv::from_hsv(123, 0.4, 0.6);
+        state.set_hsv(hsv);
+
+        state.set_color(Color {
+            a: 0.5,
+            ..state.color
+        });
+
+        assert_eq!(state.hsv, hsv);
+        assert_eq!(state.color.a, 0.5);
+    }
+
+    #[test]
+    fn changing_the_red_updates_the_hsv_color() {
+        let mut state = State::default();
+        state.set_hsv(Hsv::from_hsv(0, 0.0, 0.0));
+
+        state.set_color(Color::from_rgb(1.0, 0.0, 0.0));
+
+        assert_eq!(state.hsv, Hsv::from_hsv(0, 1.0, 1.0));
     }
 }

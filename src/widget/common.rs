@@ -37,7 +37,7 @@ impl InnerBounds {
                 let x = outer_bounds.x + p.left;
                 let y = outer_bounds.y + p.top;
                 let width = outer_bounds.width - p.x();
-                let height = outer_bounds.width - p.y();
+                let height = outer_bounds.height - p.y();
                 Rectangle {
                     x,
                     y,

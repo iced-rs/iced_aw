@@ -2,6 +2,9 @@
 //
 // It was written by Kaiden42 <gitlab@tinysn.com>
 
+#[path = "shared/screenshot.rs"]
+mod screenshot;
+use iced::Widget;
 use iced::{
     Alignment, Color, Element, Length,
     widget::{Button, Container, Row, Text},
@@ -10,14 +13,15 @@ use iced::{
 use iced_aw::ICED_AW_FONT_BYTES;
 use iced_aw::helpers::color_picker;
 fn main() -> iced::Result {
-    iced::application(
+    let application = iced::application(
         ColorPickerExample::default,
         ColorPickerExample::update,
         ColorPickerExample::view,
     )
-    .font(ICED_AW_FONT_BYTES)
-    .subscription(ColorPickerExample::subscription)
-    .run()
+    .fonts([ICED_AW_FONT_BYTES])
+    .subscription(ColorPickerExample::subscription);
+
+    screenshot::run(application, &[screenshot::Step::Click("Set Color")])
 }
 
 #[derive(Clone, Debug)]
@@ -74,13 +78,13 @@ impl ColorPickerExample {
         let row = Row::new()
             .align_y(Alignment::Center)
             .spacing(10)
-            .push(color_picker)
-            .push(Text::new(format!("Color: {:?}", self.color)));
+            .push(color_picker.boxed())
+            .push(Text::new(format!("Color: {:?}", self.color)).boxed());
 
         Container::new(row)
             .center_x(Length::Fill)
             .center_y(Length::Fill)
-            .into()
+            .boxed()
     }
 
     fn subscription(&self) -> iced::Subscription<Message> {

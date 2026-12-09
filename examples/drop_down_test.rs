@@ -3,22 +3,26 @@
 //! It is used to test the position/limits of the dropdown overlay, both
 //! in a plain column and inside a scrollable container.
 
+#[path = "shared/screenshot.rs"]
+mod screenshot;
+use iced::Widget;
 use iced::{
     Element, Length,
-    widget::{Button, Column, Container, Row, Text, scrollable},
+    widget::{Button, Column, Container, Row, Text, container, scrollable},
 };
 
 use iced_aw::{DropDown, drop_down};
 
 fn main() -> iced::Result {
-    iced::application(
+    let application = iced::application(
         DropDownTest::default,
         DropDownTest::update,
         DropDownTest::view,
     )
     .scale_factor(|_| 1.0)
-    .window_size((700.0, 600.0))
-    .run()
+    .window_size((700.0, 600.0));
+
+    screenshot::run(application, &[screenshot::Step::Click("Bottom")])
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -68,18 +72,20 @@ impl DropDownTest {
     fn dropdowns<'a>(expanded: &[bool; 8], offset: usize) -> Vec<Element<'a, Message>> {
         let underlay = |i: usize, opt: &drop_down::Alignment| {
             Row::new().push(
-                Button::new(Text::new(format!("{opt:?}"))).on_press(Message::Toggle(i + offset)),
+                Button::new(Text::new(format!("{opt:?}")))
+                    .on_press(Message::Toggle(i + offset))
+                    .boxed(),
             )
         };
 
         let overlay = || {
             let options = Column::with_children((1..=60).map(|i| {
                 Row::new()
-                    .push(Text::new(format!("{i:02}=====================")))
-                    .into()
+                    .push(Text::new(format!("{i:02}=====================")).boxed())
+                    .boxed()
             }))
             .padding([0, 16]);
-            scrollable(options)
+            Container::new(scrollable(options)).style(container::bordered_box)
         };
 
         OPTIONS
@@ -89,8 +95,8 @@ impl DropDownTest {
                 DropDown::new(underlay(i, alignment), overlay(), expanded[i])
                     .width(Length::Fill)
                     .on_dismiss(Message::Dismiss(i + offset))
-                    .alignment(alignment.clone())
-                    .into()
+                    .alignment(*alignment)
+                    .boxed()
             })
             .collect()
     }
@@ -109,8 +115,8 @@ impl DropDownTest {
         let right = scrollable(inside_scrollable).width(Length::Fill);
 
         Row::new()
-            .push(Container::new(plain).width(Length::FillPortion(1)))
-            .push(Container::new(right).width(Length::FillPortion(1)))
-            .into()
+            .push(Container::new(plain).width(Length::FillPortion(1)).boxed())
+            .push(Container::new(right).width(Length::FillPortion(1)).boxed())
+            .boxed()
     }
 }

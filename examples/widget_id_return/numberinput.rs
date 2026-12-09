@@ -1,4 +1,4 @@
-use iced::Element;
+use iced::{Element, Widget};
 use iced_aw::NumberInput;
 use iced_aw::style::number_input::Style;
 use num_traits::{Num, NumAssignOps, bounds::Bounded};
@@ -74,6 +74,6 @@ where
             input = input.style(move |_theme, _status| style);
         }
 
-        Element::new(input).map(move |i| on_change((id, i)))
+        input.map(move |i| on_change((id, i))).boxed()
     }
 }

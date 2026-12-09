@@ -353,6 +353,10 @@ mod tests {
     }
 
     #[test]
+    #[allow(
+        clippy::float_cmp_const,
+        reason = "each constant is exactly the literal it is compared to"
+    )]
     fn constants_are_defined() {
         use super::*;
         // Just verify the constants are accessible and have expected values

@@ -2,12 +2,12 @@
 //!
 //! *This API requires the following crate features to be activated: `time_picker`*
 
-use super::overlay::time_picker::{self, TimePickerOverlay, TimePickerOverlayButtons};
+use super::overlay::time_picker::{self, TimePickerOverlay};
 
 use chrono::Local;
 use iced_core::{
     Element, Event, Layout, Length, Point, Rectangle, Shell, Size, Vector, Widget,
-    layout::{Limits, Node},
+    layout::Limits,
     mouse::{self, Cursor},
     overlay, renderer,
     widget::{
@@ -19,10 +19,7 @@ use iced_widget::{Renderer, button, container, text};
 
 pub use crate::{
     core::time::{Period, Time},
-    style::{
-        Status, StyleFn,
-        time_picker::{Catalog, Style},
-    },
+    style::time_picker::{Catalog, Status, Style, StyleFn},
 };
 
 //TODO: Remove ignore when Null is updated. Temp fix for Test runs
@@ -53,7 +50,7 @@ pub use crate::{
 pub struct TimePicker<'a, Message, Theme>
 where
     Message: Clone,
-    Theme: Catalog + button::Catalog,
+    Theme: Catalog + button::Catalog + text::Catalog,
 {
     /// Show the picker.
     show_picker: bool,
@@ -61,14 +58,13 @@ where
     time: Time,
     /// The underlying element.
     underlay: Element<'a, Message, Theme, Renderer>,
-    /// The message that is send if the cancel button of the [`TimePickerOverlay`] is pressed.
-    on_cancel: Message,
     /// The function that produces a message when the submit button of the [`TimePickerOverlay`] is pressed.
     on_submit: Box<dyn Fn(Time) -> Message>,
+    /// The cancel and submit buttons of the overlay, kept here so they
+    /// remember their status between frames.
+    buttons: [iced_widget::Button<'a, Message, text::Text<'a, Theme>, Theme>; 2],
     /// The style of the [`TimePickerOverlay`].
     class: <Theme as Catalog>::Class<'a>,
-    /// The buttons of the overlay.
-    overlay_state: Element<'a, Message, Theme, Renderer>,
     /// Toggle the use of the 24h clock of the [`TimePickerOverlay`].
     use_24h: bool,
     /// Toggle the use of the seconds of the [`TimePickerOverlay`].
@@ -90,25 +86,23 @@ where
     ///     * a message that will be send when the cancel button of the [`TimePicker`] is pressed.
     ///     * a function that will be called when the submit button of the [`TimePicker`]
     ///         is pressed, which takes the picked [`Time`] value.
-    pub fn new<U, F>(
+    pub fn new<F>(
         show_picker: bool,
         time: impl Into<Time>,
-        underlay: U,
+        underlay: impl Widget<Message, Theme, Renderer> + 'a,
         on_cancel: Message,
         on_submit: F,
     ) -> Self
     where
-        U: Into<Element<'a, Message, Theme, Renderer>>,
         F: 'static + Fn(Time) -> Message,
     {
         Self {
             show_picker,
             time: time.into(),
-            underlay: underlay.into(),
-            on_cancel,
+            underlay: underlay._boxed(),
+            buttons: time_picker::buttons(on_cancel),
             on_submit: Box::new(on_submit),
             class: <Theme as Catalog>::default(),
-            overlay_state: TimePickerOverlayButtons::default().into(),
             use_24h: false,
             show_seconds: false,
         }
@@ -125,9 +119,9 @@ where
     #[must_use]
     pub fn style(mut self, style: impl Fn(&Theme, Status) -> Style + 'a) -> Self
     where
-        <Theme as Catalog>::Class<'a>: From<StyleFn<'a, Theme, Style>>,
+        <Theme as Catalog>::Class<'a>: From<StyleFn<'a, Theme>>,
     {
-        self.class = (Box::new(style) as StyleFn<'a, Theme, Style>).into();
+        self.class = (Box::new(style) as StyleFn<'a, Theme>).into();
         self
     }
 
@@ -177,6 +171,13 @@ impl State {
     }
 }
 
+impl<Message, Theme> widget::Meta for TimePicker<'_, Message, Theme>
+where
+    Message: Clone,
+    Theme: Catalog + button::Catalog + text::Catalog,
+{
+}
+
 impl<Message, Theme> Widget<Message, Theme, Renderer> for TimePicker<'_, Message, Theme>
 where
     Message: 'static + Clone,
@@ -191,67 +192,71 @@ where
     }
 
     fn diff(&mut self, tree: &mut Tree) {
-        tree.diff_children(&mut [&mut self.underlay, &mut self.overlay_state]);
+        // The second child holds the trees of the overlay, which it diffs itself.
+        if tree.children.len() != 2 {
+            tree.children = vec![Tree::new(&self.underlay), Tree::empty()];
+        }
+
+        tree.children[0].diff(&mut self.underlay);
     }
 
     fn size(&self) -> Size<Length> {
-        self.underlay.as_widget().size()
+        self.underlay.size()
     }
 
-    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) -> Node {
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) {
         self.underlay
-            .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, limits)
+            .layout(&mut tree.children[0], renderer, limits);
+        tree.children[0].translation = Vector::ZERO;
+        tree.size = tree.children[0].size;
     }
 
     fn update(
         &mut self,
         state: &mut Tree,
         event: &Event,
-        layout: Layout<'_>,
+        layout: Layout,
         cursor: Cursor,
         renderer: &Renderer,
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        self.underlay.as_widget_mut().update(
-            &mut state.children[0],
-            event,
-            layout,
-            cursor,
-            renderer,
-            shell,
-            viewport,
-        );
+        if let Some((layout, tree)) = layout.iter_mut(&mut state.children).next() {
+            self.underlay
+                .update(tree, event, layout, cursor, renderer, shell, viewport);
+        }
     }
 
     fn mouse_interaction(
         &self,
         state: &Tree,
-        layout: Layout<'_>,
+        layout: Layout,
         cursor: Cursor,
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        self.underlay.as_widget().mouse_interaction(
-            &state.children[0],
-            layout,
-            cursor,
-            viewport,
-            renderer,
-        )
+        layout
+            .iter(&state.children)
+            .next()
+            .map(|(layout, tree)| {
+                self.underlay
+                    .mouse_interaction(tree, layout, cursor, viewport, renderer)
+            })
+            .unwrap_or_default()
     }
 
     fn operate(
         &mut self,
         state: &mut Tree,
-        layout: Layout<'_>,
+        layout: Layout,
+        viewport: &Rectangle,
         renderer: &Renderer,
-        operation: &mut dyn widget::Operation<()>,
+        operation: &mut dyn widget::Operation,
     ) {
-        self.underlay
-            .as_widget_mut()
-            .operate(&mut state.children[0], layout, renderer, operation);
+        if let Some((layout, tree)) = layout.iter_mut(&mut state.children).next() {
+            self.underlay
+                .operate(tree, layout, viewport, renderer, operation);
+        }
     }
 
     fn draw(
@@ -260,67 +265,59 @@ where
         renderer: &mut Renderer,
         theme: &Theme,
         style: &renderer::Style,
-        layout: Layout<'_>,
+        layout: Layout,
         cursor: Cursor,
         viewport: &Rectangle,
     ) {
-        self.underlay.as_widget().draw(
-            &tree.children[0],
-            renderer,
-            theme,
-            style,
-            layout,
-            cursor,
-            viewport,
-        );
+        if let Some((layout, tree)) = layout.iter(&tree.children).next() {
+            self.underlay
+                .draw(tree, renderer, theme, style, layout, cursor, viewport);
+        }
     }
 
     fn overlay<'b>(
         &'b mut self,
         tree: &'b mut Tree,
-        layout: Layout<'b>,
+        layout: Layout,
         renderer: &Renderer,
         viewport: &Rectangle,
         translation: Vector,
-    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        let picker_state: &mut State = tree.state.downcast_mut();
+        window: Size,
+    ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
+        let Tree {
+            state, children, ..
+        } = tree;
+        let [underlay_tree, overlay_tree] = children.as_mut_slice() else {
+            return Vec::new();
+        };
 
         if !self.show_picker {
-            return self.underlay.as_widget_mut().overlay(
-                &mut tree.children[0],
+            return self.underlay.overlay(
+                underlay_tree,
                 layout,
                 renderer,
                 viewport,
                 translation,
+                window,
             );
         }
 
-        let bounds = layout.bounds();
+        let picker_state: &mut State = state.downcast_mut();
+        let bounds = layout.bounds() + translation;
         let position = Point::new(bounds.center_x(), bounds.center_y());
 
-        Some(
+        vec![
             TimePickerOverlay::new(
                 picker_state,
-                self.on_cancel.clone(),
+                &mut self.buttons,
                 &self.on_submit,
                 position,
                 &self.class,
-                &mut tree.children[1],
+                overlay_tree,
                 *viewport,
             )
-            .overlay(),
-        )
-    }
-}
-
-impl<'a, Message, Theme> From<TimePicker<'a, Message, Theme>>
-    for Element<'a, Message, Theme, Renderer>
-where
-    Message: 'static + Clone,
-    Theme: 'a + Catalog + button::Catalog + text::Catalog + container::Catalog,
-{
-    fn from(time_picker: TimePicker<'a, Message, Theme>) -> Self {
-        Element::new(time_picker)
+            .overlay(renderer, window),
+        ]
     }
 }
 
@@ -565,9 +562,7 @@ mod tests {
         );
 
         let children = {
-            let mut tree = Tree::new(
-                &time_picker as &dyn Widget<TestMessage, iced_widget::Theme, iced_widget::Renderer>,
-            );
+            let mut tree = Tree::new(&time_picker);
 
             time_picker.diff(&mut tree);
 
@@ -595,8 +590,8 @@ mod tests {
         );
 
         let size = Widget::<TestMessage, iced_widget::Theme, Renderer>::size(&time_picker);
-        assert_eq!(size.width, Length::Shrink);
-        assert_eq!(size.height, Length::Shrink);
+        assert_eq!(size.width, Length::Fit);
+        assert_eq!(size.height, Length::Fit);
     }
 
     #[test]

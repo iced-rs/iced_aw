@@ -9,21 +9,17 @@ use crate::{
         MINUTE_RADIUS_PERCENTAGE_NO_SECONDS, NearestRadius, PERIOD_PERCENTAGE,
         SECOND_RADIUS_PERCENTAGE,
     },
-    core::{clock, overlay::Position, time::Period},
-    style::{
-        Status,
-        style_state::StyleState,
-        time_picker::{Catalog, Style},
-    },
+    core::{clock, time::Period},
+    style::time_picker::{Catalog, Status, Style},
     time_picker::{self, Time},
 };
 use chrono::{Duration, Local, NaiveTime, Timelike};
 use iced_core::{
-    Alignment, Border, Color, Element, Event, Layout, Length, Overlay, Padding, Pixels, Point,
-    Rectangle, Renderer as _, Shell, Size, Text, Vector, Widget,
+    Alignment, Border, Color, Element, Event, Length, Overlay, Padding, Pixels, Point, Rectangle,
+    Renderer as _, Shell, Size, Text, Vector, Widget,
     alignment::{Horizontal, Vertical},
     event, keyboard,
-    layout::{Limits, Node},
+    layout::Limits,
     mouse::{self, Cursor},
     overlay, renderer,
     text::Renderer as _,
@@ -38,6 +34,8 @@ use iced_widget::{
     text::{self, Wrapping},
 };
 use std::collections::HashMap;
+
+use super::node::{Node, NodeLayout, layout_widget};
 
 /// The padding around the elements.
 const PADDING: Padding = Padding::new(10.0);
@@ -55,15 +53,15 @@ const PERIOD_SIZE_PERCENTAGE: f32 = 0.2;
 pub struct TimePickerOverlay<'a, 'b, Message, Theme>
 where
     Message: Clone,
-    Theme: Catalog + button::Catalog,
+    Theme: Catalog + button::Catalog + text::Catalog,
     'b: 'a,
 {
     /// The state of the [`TimePickerOverlay`].
     state: &'a mut State,
     /// The cancel button of the [`TimePickerOverlay`].
-    cancel_button: Button<'a, Message, Theme, Renderer>,
+    cancel_button: &'a mut Button<'b, Message, text::Text<'b, Theme>, Theme>,
     /// The submit button of the [`TimePickerOverlay`].
-    submit_button: Button<'a, Message, Theme, Renderer>,
+    submit_button: &'a mut Button<'b, Message, text::Text<'b, Theme>, Theme>,
     /// The function that produces a message when the submit button of the [`TimePickerOverlay`] is pressed.
     on_submit: &'a dyn Fn(Time) -> Message,
     /// The position of the [`TimePickerOverlay`].
@@ -73,6 +71,10 @@ where
     /// The reference to the tree holding the state of this overlay.
     tree: &'a mut Tree,
     viewport: Rectangle,
+    /// The layout of the overlay, computed when it is created.
+    node: Node,
+    /// The size of the window the overlay is shown in.
+    window: Size,
 }
 
 impl<'a, 'b, Message, Theme> TimePickerOverlay<'a, 'b, Message, Theme>
@@ -84,7 +86,7 @@ where
     /// Creates a new [`TimePickerOverlay`] on the given position.
     pub fn new(
         state: &'a mut time_picker::State,
-        on_cancel: Message,
+        buttons: &'a mut [Button<'b, Message, text::Text<'b, Theme>, Theme>; 2],
         on_submit: &'a dyn Fn(Time) -> Message,
         position: Point,
         class: &'a <Theme as Catalog>::Class<'b>,
@@ -92,38 +94,31 @@ where
         viewport: Rectangle,
     ) -> Self {
         let time_picker::State { overlay_state } = state;
-        let (cancel_content, cancel_font, _cancel_shaping) = cancel();
-        let (submit_content, submit_font, _submit_shaping) = ok();
+        let [cancel_button, submit_button] = buttons;
 
         TimePickerOverlay {
             state: overlay_state,
-            cancel_button: Button::new(
-                text::Text::new(cancel_content)
-                    .font(cancel_font)
-                    .align_x(Horizontal::Center)
-                    .width(Length::Fill),
-            )
-            .width(Length::Fill)
-            .on_press(on_cancel.clone()),
-            submit_button: Button::new(
-                text::Text::new(submit_content)
-                    .font(submit_font)
-                    .align_x(Horizontal::Center)
-                    .width(Length::Fill),
-            )
-            .width(Length::Fill)
-            .on_press(on_cancel), // Sending a fake message
+            cancel_button,
+            submit_button,
             on_submit,
             position,
             class,
             tree,
             viewport,
+            node: Node::default(),
+            window: Size::ZERO,
         }
     }
 
     /// Turn this [`TimePickerOverlay`] into an overlay [`Element`](overlay::Element).
     #[must_use]
-    pub fn overlay(self) -> overlay::Element<'a, Message, Theme, Renderer> {
+    pub fn overlay(
+        mut self,
+        renderer: &Renderer,
+        window: Size,
+    ) -> overlay::Element<'a, Message, Theme, Renderer> {
+        self.node = self.layout(renderer, window);
+        self.window = window;
         overlay::Element::new(Box::new(self))
     }
 
@@ -132,7 +127,7 @@ where
     fn on_event_clock(
         &mut self,
         event: &Event,
-        layout: Layout<'_>,
+        layout: NodeLayout<'_>,
         cursor: Cursor,
     ) -> event::Status {
         if cursor.is_over(layout.bounds()) {
@@ -298,7 +293,7 @@ where
     fn on_event_digital_clock(
         &mut self,
         event: &Event,
-        layout: Layout<'_>,
+        layout: NodeLayout<'_>,
         cursor: Cursor,
     ) -> event::Status {
         let mut digital_clock_children = layout.children();
@@ -337,8 +332,8 @@ where
             .expect("widget: Layout should have a down arrow for minutes");
 
         let calculate_time = |time: &mut NaiveTime,
-                              up_arrow: Layout<'_>,
-                              down_arrow: Layout<'_>,
+                              up_arrow: NodeLayout<'_>,
+                              down_arrow: NodeLayout<'_>,
                               duration: Duration| {
             if cursor.is_over(up_arrow.bounds()) {
                 *time += duration;
@@ -489,18 +484,32 @@ where
     }
 }
 
-impl<'a, 'b, Message, Theme> Overlay<Message, Theme, Renderer>
-    for TimePickerOverlay<'a, 'b, Message, Theme>
+#[allow(clippy::multiple_inherent_impl)]
+impl<'a, 'b, Message, Theme> TimePickerOverlay<'a, 'b, Message, Theme>
 where
     Message: 'static + Clone,
     Theme: 'a + Catalog + button::Catalog + text::Catalog + container::Catalog,
     'b: 'a,
 {
+    /// Lays out the overlay in a window of the given size.
     fn layout(&mut self, renderer: &Renderer, bounds: Size) -> Node {
         let limits = Limits::new(Size::ZERO, bounds)
             .shrink(PADDING)
             .width(Length::Fill.max(300))
             .height(Length::Fill.max(350));
+
+        // The trees of the buttons come first.
+        if self.tree.children.len() < 2 {
+            self.tree.children.resize_with(2, Tree::empty);
+        }
+        Tree::diff::<Message, Theme, Renderer>(
+            &mut self.tree.children[0],
+            &mut *self.cancel_button,
+        );
+        Tree::diff::<Message, Theme, Renderer>(
+            &mut self.tree.children[1],
+            &mut *self.submit_button,
+        );
 
         // Digital Clock
         let digital_clock_limits = limits;
@@ -508,9 +517,12 @@ where
 
         // Pre-Buttons TODO: get rid of it
         let cancel_limits = limits;
-        let cancel_button =
-            self.cancel_button
-                .layout(&mut self.tree.children[0], renderer, &cancel_limits);
+        let cancel_button = layout_widget(
+            &mut *self.cancel_button,
+            &mut self.tree.children[0],
+            renderer,
+            &cancel_limits,
+        );
 
         let limits = limits.shrink(Size::new(
             0.0,
@@ -518,10 +530,7 @@ where
         ));
 
         // Clock-Canvas
-        let mut clock = Row::<(), Renderer>::new()
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .layout(self.tree, renderer, &limits);
+        let mut clock = Node::new(limits.resolve(Length::Fill, Length::Fill, Size::ZERO));
 
         let clock_bounds = clock.bounds();
         clock = clock.move_to(Point::new(
@@ -540,15 +549,21 @@ where
 
         let cancel_limits = limits.width(Length::Fill.max(button_max_width));
 
-        let mut cancel_button =
-            self.cancel_button
-                .layout(&mut self.tree.children[0], renderer, &cancel_limits);
+        let mut cancel_button = layout_widget(
+            &mut *self.cancel_button,
+            &mut self.tree.children[0],
+            renderer,
+            &cancel_limits,
+        );
 
         let submit_limits = limits.width(Length::Fill.max(button_max_width));
 
-        let mut submit_button =
-            self.submit_button
-                .layout(&mut self.tree.children[1], renderer, &submit_limits);
+        let mut submit_button = layout_widget(
+            &mut *self.submit_button,
+            &mut self.tree.children[1],
+            renderer,
+            &submit_limits,
+        );
 
         let cancel_bounds = cancel_button.bounds();
         cancel_button = cancel_button.move_to(Point {
@@ -585,15 +600,24 @@ where
         node.center_and_bounce(self.position, bounds);
         node
     }
+}
 
+impl<'a, 'b, Message, Theme> Overlay<Message, Theme, Renderer>
+    for TimePickerOverlay<'a, 'b, Message, Theme>
+where
+    Message: 'static + Clone,
+    Theme: 'a + Catalog + button::Catalog + text::Catalog + container::Catalog,
+    'b: 'a,
+{
     fn update(
         &mut self,
         event: &Event,
-        layout: Layout<'_>,
         cursor: Cursor,
         renderer: &Renderer,
         shell: &mut Shell<Message>,
     ) {
+        let node = self.node.clone();
+        let layout = NodeLayout::new(&node);
         let mut status = self.on_event_keyboard(event);
         let mut children = layout.children();
 
@@ -623,19 +647,19 @@ where
             .next()
             .expect("widget: Layout should have a cancel button layout for a TimePicker");
 
-        let mut fake_messages: Vec<Message> = Vec::new();
+        let mut fake_messages = iced_core::shell::Bus::<Message>::new();
 
         self.cancel_button.update(
             &mut self.tree.children[0],
             event,
-            cancel_button_layout,
+            cancel_button_layout.to_layout(),
             cursor,
             renderer,
             &mut shell.local(&mut fake_messages),
             &layout.bounds(),
         );
 
-        while let Some(message) = fake_messages.pop() {
+        for (message, _) in fake_messages.drain() {
             shell.publish(message);
             status = event::Status::Captured;
         }
@@ -647,7 +671,7 @@ where
         self.submit_button.update(
             &mut self.tree.children[1],
             event,
-            submit_button_layout,
+            submit_button_layout.to_layout(),
             cursor,
             renderer,
             &mut shell.local(&mut fake_messages),
@@ -687,12 +711,8 @@ where
         }
     }
 
-    fn mouse_interaction(
-        &self,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        renderer: &Renderer,
-    ) -> mouse::Interaction {
+    fn mouse_interaction(&self, cursor: mouse::Cursor, renderer: &Renderer) -> mouse::Interaction {
+        let layout = NodeLayout::new(&self.node);
         let mut children = layout.children();
         let mouse_interaction = mouse::Interaction::default();
 
@@ -717,7 +737,7 @@ where
             .expect("Graphics: Layout should have digital clock children")
             .children();
 
-        let f = |layout: Layout<'_>| {
+        let f = |layout: NodeLayout<'_>| {
             let mut children = layout.children();
 
             let up_bounds = children
@@ -777,7 +797,7 @@ where
 
         let cancel_mouse_interaction = self.cancel_button.mouse_interaction(
             &self.tree.children[0],
-            cancel_button_layout,
+            cancel_button_layout.to_layout(),
             cursor,
             &self.viewport,
             renderer,
@@ -789,7 +809,7 @@ where
 
         let submit_mouse_interaction = self.submit_button.mouse_interaction(
             &self.tree.children[1],
-            submit_button_layout,
+            submit_button_layout.to_layout(),
             cursor,
             &self.viewport,
             renderer,
@@ -809,284 +829,168 @@ where
         renderer: &mut Renderer,
         theme: &Theme,
         style: &renderer::Style,
-        layout: Layout<'_>,
         cursor: Cursor,
     ) {
-        let bounds = layout.bounds();
-        let mut children = layout.children();
+        let layout = NodeLayout::new(&self.node);
+        renderer.with_layer(Rectangle::with_size(self.window), |renderer| {
+            let bounds = layout.bounds();
+            let mut children = layout.children();
 
-        let mut style_sheet: HashMap<StyleState, Style> = HashMap::new();
-        let _ = style_sheet.insert(
-            StyleState::Active,
-            Catalog::style(theme, self.class, Status::Active),
-        );
-        let _ = style_sheet.insert(
-            StyleState::Selected,
-            Catalog::style(theme, self.class, Status::Selected),
-        );
-        let _ = style_sheet.insert(
-            StyleState::Hovered,
-            Catalog::style(theme, self.class, Status::Hovered),
-        );
-        let _ = style_sheet.insert(
-            StyleState::Focused,
-            Catalog::style(theme, self.class, Status::Focused),
-        );
-
-        let mut style_state = StyleState::Active;
-        if self.state.focus == Focus::Overlay {
-            style_state = style_state.max(StyleState::Focused);
-        }
-        if cursor.is_over(bounds) {
-            style_state = style_state.max(StyleState::Hovered);
-        }
-
-        // Background
-        if (bounds.width > 0.) && (bounds.height > 0.) {
-            renderer.fill_quad(
-                renderer::Quad {
-                    bounds,
-                    border: Border {
-                        radius: style_sheet[&style_state].border_radius.into(),
-                        width: style_sheet[&style_state].border_width,
-                        color: style_sheet[&style_state].border_color,
-                    },
-                    ..renderer::Quad::default()
-                },
-                style_sheet[&style_state].background,
+            let mut style_sheet: HashMap<Status, Style> = HashMap::new();
+            let _ = style_sheet.insert(
+                Status::Active,
+                Catalog::style(theme, self.class, Status::Active),
             );
-        }
-
-        // ----------- Clock canvas --------------------
-        let clock_layout = children
-            .next()
-            .expect("Graphics: Layout should have a clock canvas layout");
-        draw_clock(renderer, self, clock_layout, cursor, &style_sheet);
-
-        // ----------- Digital clock ------------------
-        let digital_clock_layout = children
-            .next()
-            .expect("Graphics: Layout should have a digital clock layout");
-        draw_digital_clock(renderer, self, digital_clock_layout, cursor, &style_sheet);
-
-        // ----------- Buttons ------------------------
-        let cancel_button_layout = children
-            .next()
-            .expect("Graphics: Layout should have a cancel button layout for a TimePicker");
-
-        self.cancel_button.draw(
-            &self.tree.children[0],
-            renderer,
-            theme,
-            style,
-            cancel_button_layout,
-            cursor,
-            &bounds,
-        );
-
-        let submit_button_layout = children
-            .next()
-            .expect("Graphics: Layout should have a submit button layout for a TimePicker");
-
-        self.submit_button.draw(
-            &self.tree.children[1],
-            renderer,
-            theme,
-            style,
-            submit_button_layout,
-            cursor,
-            &bounds,
-        );
-
-        // Buttons are not focusable right now...
-        let cancel_button_bounds = cancel_button_layout.bounds();
-        if (self.state.focus == Focus::Cancel)
-            && (cancel_button_bounds.width > 0.)
-            && (cancel_button_bounds.height > 0.)
-        {
-            renderer.fill_quad(
-                renderer::Quad {
-                    bounds: cancel_button_bounds,
-                    border: Border {
-                        radius: style_sheet[&StyleState::Focused].border_radius.into(),
-                        width: style_sheet[&StyleState::Focused].border_width,
-                        color: style_sheet[&StyleState::Focused].border_color,
-                    },
-                    ..renderer::Quad::default()
-                },
-                Color::TRANSPARENT,
+            let _ = style_sheet.insert(
+                Status::Selected,
+                Catalog::style(theme, self.class, Status::Selected),
             );
-        }
-
-        let submit_button_bounds = submit_button_layout.bounds();
-        if (self.state.focus == Focus::Submit)
-            && (submit_button_bounds.width > 0.)
-            && (submit_button_bounds.height > 0.)
-        {
-            renderer.fill_quad(
-                renderer::Quad {
-                    bounds: submit_button_bounds,
-                    border: Border {
-                        radius: style_sheet[&StyleState::Focused].border_radius.into(),
-                        width: style_sheet[&StyleState::Focused].border_width,
-                        color: style_sheet[&StyleState::Focused].border_color,
-                    },
-                    ..renderer::Quad::default()
-                },
-                Color::TRANSPARENT,
+            let _ = style_sheet.insert(
+                Status::Hovered,
+                Catalog::style(theme, self.class, Status::Hovered),
             );
-        }
+            let _ = style_sheet.insert(
+                Status::Focused,
+                Catalog::style(theme, self.class, Status::Focused),
+            );
+
+            let mut style_state = Status::Active;
+            if self.state.focus == Focus::Overlay {
+                style_state = style_state.max(Status::Focused);
+            }
+            if cursor.is_over(bounds) {
+                style_state = style_state.max(Status::Hovered);
+            }
+
+            // Background
+            if (bounds.width > 0.) && (bounds.height > 0.) {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds,
+                        border: Border {
+                            radius: style_sheet[&style_state].border_radius.into(),
+                            width: style_sheet[&style_state].border_width,
+                            color: style_sheet[&style_state].border_color,
+                        },
+                        ..renderer::Quad::default()
+                    },
+                    style_sheet[&style_state].background,
+                );
+            }
+
+            // ----------- Clock canvas --------------------
+            let clock_layout = children
+                .next()
+                .expect("Graphics: Layout should have a clock canvas layout");
+            draw_clock(renderer, self, clock_layout, cursor, &style_sheet);
+
+            // ----------- Digital clock ------------------
+            let digital_clock_layout = children
+                .next()
+                .expect("Graphics: Layout should have a digital clock layout");
+            draw_digital_clock(renderer, self, digital_clock_layout, cursor, &style_sheet);
+
+            // ----------- Buttons ------------------------
+            let cancel_button_layout = children
+                .next()
+                .expect("Graphics: Layout should have a cancel button layout for a TimePicker");
+
+            self.cancel_button.draw(
+                &self.tree.children[0],
+                renderer,
+                theme,
+                style,
+                cancel_button_layout.to_layout(),
+                cursor,
+                &bounds,
+            );
+
+            let submit_button_layout = children
+                .next()
+                .expect("Graphics: Layout should have a submit button layout for a TimePicker");
+
+            self.submit_button.draw(
+                &self.tree.children[1],
+                renderer,
+                theme,
+                style,
+                submit_button_layout.to_layout(),
+                cursor,
+                &bounds,
+            );
+
+            // Buttons are not focusable right now...
+            let cancel_button_bounds = cancel_button_layout.bounds();
+            if (self.state.focus == Focus::Cancel)
+                && (cancel_button_bounds.width > 0.)
+                && (cancel_button_bounds.height > 0.)
+            {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: cancel_button_bounds,
+                        border: Border {
+                            radius: style_sheet[&Status::Focused].border_radius.into(),
+                            width: style_sheet[&Status::Focused].border_width,
+                            color: style_sheet[&Status::Focused].border_color,
+                        },
+                        ..renderer::Quad::default()
+                    },
+                    Color::TRANSPARENT,
+                );
+            }
+
+            let submit_button_bounds = submit_button_layout.bounds();
+            if (self.state.focus == Focus::Submit)
+                && (submit_button_bounds.width > 0.)
+                && (submit_button_bounds.height > 0.)
+            {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: submit_button_bounds,
+                        border: Border {
+                            radius: style_sheet[&Status::Focused].border_radius.into(),
+                            width: style_sheet[&Status::Focused].border_width,
+                            color: style_sheet[&Status::Focused].border_color,
+                        },
+                        ..renderer::Quad::default()
+                    },
+                    Color::TRANSPARENT,
+                );
+            }
+        });
     }
 
-    fn operate(
-        &mut self,
-        layout: Layout<'_>,
-        renderer: &Renderer,
-        operation: &mut dyn widget::Operation,
-    ) {
+    fn operate(&mut self, renderer: &Renderer, operation: &mut dyn widget::Operation) {
+        let node = self.node.clone();
+        let layout = NodeLayout::new(&node);
         let mut children = layout.children();
 
         // Skip the clock canvas (analog display) - it has no text to expose
         let _clock_layout = children.next();
 
         // Get the digital clock layout (contains hour, minute, second text)
-        if let Some(digital_clock_layout) = children.next() {
-            // Operate on the digital clock element stored in tree.children[2]
+        if let (Some(digital_clock_layout), Some(digital_clock_tree)) =
+            (children.next(), self.tree.children.get_mut(2))
+        {
             // This recursively exposes all text elements: hour, minute, second, separators, period
-            if let Some(digital_clock_tree) = self.tree.children.get_mut(2) {
-                // Need to recreate the digital clock element to call operate on it
-                // This is the same structure created in the digital_clock() function
-                let arrow_size = renderer.default_size().0;
-                let font_size = 1.2 * renderer.default_size().0;
-
-                let (up_content, up_font, _up_shaping) = up_open();
-                let (down_content, down_font, _down_shaping) = down_open();
-
-                let mut digital_clock_row = Row::<Message, Theme, Renderer>::new()
-                    .align_y(Alignment::Center)
-                    .height(Length::Shrink)
-                    .width(Length::Shrink)
-                    .spacing(1);
-
-                if !self.state.use_24h {
-                    let period_text = if self.state.time.hour12().0 {
-                        "PM"
-                    } else {
-                        "AM"
-                    };
-                    digital_clock_row = digital_clock_row.push(
-                        Column::new()
-                            .height(Length::Shrink)
-                            .push(text::Text::new(period_text).size(font_size)),
-                    );
-                }
-
-                digital_clock_row = digital_clock_row
-                    .push(
-                        // Hour column
-                        Column::new()
-                            .align_x(Alignment::Center)
-                            .height(Length::Shrink)
-                            .push(text::Text::new(&up_content).font(up_font).size(arrow_size))
-                            .push(
-                                text::Text::new(format!(
-                                    "{:02}",
-                                    if self.state.use_24h {
-                                        self.state.time.hour()
-                                    } else {
-                                        self.state.time.hour12().1
-                                    }
-                                ))
-                                .size(font_size),
-                            )
-                            .push(
-                                text::Text::new(&down_content)
-                                    .font(down_font)
-                                    .size(arrow_size),
-                            ),
-                    )
-                    .push(
-                        Column::new()
-                            .height(Length::Shrink)
-                            .push(text::Text::new(":").size(font_size)),
-                    )
-                    .push(
-                        // Minute column
-                        Column::new()
-                            .align_x(Alignment::Center)
-                            .height(Length::Shrink)
-                            .push(text::Text::new(&up_content).font(up_font).size(arrow_size))
-                            .push(
-                                text::Text::new(format!("{:02}", self.state.time.minute()))
-                                    .size(font_size),
-                            )
-                            .push(
-                                text::Text::new(&down_content)
-                                    .font(down_font)
-                                    .size(arrow_size),
-                            ),
-                    );
-
-                if self.state.show_seconds {
-                    digital_clock_row = digital_clock_row
-                        .push(
-                            Column::new()
-                                .height(Length::Shrink)
-                                .push(text::Text::new(":").size(font_size)),
-                        )
-                        .push(
-                            // Second column
-                            Column::new()
-                                .align_x(Alignment::Center)
-                                .height(Length::Shrink)
-                                .push(text::Text::new(&up_content).font(up_font).size(arrow_size))
-                                .push(
-                                    text::Text::new(format!("{:02}", self.state.time.second()))
-                                        .size(font_size),
-                                )
-                                .push(
-                                    text::Text::new(&down_content)
-                                        .font(down_font)
-                                        .size(arrow_size),
-                                ),
-                        );
-                }
-
-                if !self.state.use_24h {
-                    let period_text = if self.state.time.hour12().0 {
-                        "PM"
-                    } else {
-                        "AM"
-                    };
-                    digital_clock_row = digital_clock_row.push(
-                        Column::new()
-                            .height(Length::Shrink)
-                            .push(text::Text::new(period_text).size(font_size)),
-                    );
-                }
-
-                let container = Container::new(digital_clock_row)
-                    .width(Length::Fill)
-                    .height(Length::Shrink)
-                    .center_x(Length::Fill)
-                    .center_y(Length::Shrink);
-
-                let mut element: Element<Message, Theme, Renderer> = Element::new(container);
-                element.as_widget_mut().operate(
-                    digital_clock_tree,
-                    digital_clock_layout,
-                    renderer,
-                    operation,
-                );
-            }
+            let mut element: Element<'_, Message, Theme, Renderer> =
+                digital_clock_element::<Message, Theme>(self.state, renderer.text_size().0);
+            element.operate(
+                digital_clock_tree,
+                digital_clock_layout.to_layout(),
+                &self.viewport,
+                renderer,
+                operation,
+            );
         }
 
         // Operate on cancel button
         if let Some(cancel_layout) = children.next() {
             Widget::operate(
-                &mut self.cancel_button,
+                &mut *self.cancel_button,
                 &mut self.tree.children[0],
-                cancel_layout,
+                cancel_layout.to_layout(),
+                &self.viewport,
                 renderer,
                 operation,
             );
@@ -1095,14 +999,90 @@ where
         // Operate on submit button
         if let Some(submit_layout) = children.next() {
             Widget::operate(
-                &mut self.submit_button,
+                &mut *self.submit_button,
                 &mut self.tree.children[1],
-                submit_layout,
+                submit_layout.to_layout(),
+                &self.viewport,
                 renderer,
                 operation,
             );
         }
     }
+}
+
+/// Builds the digital clock of the time picker.
+///
+/// The overlay draws the clock itself; this gives it its layout, and exposes
+/// its texts to operations.
+fn digital_clock_element<'a, Message, Theme>(
+    state: &State,
+    text_size: f32,
+) -> Element<'a, Message, Theme, Renderer>
+where
+    Message: 'a + Clone,
+    Theme: 'a + text::Catalog + container::Catalog,
+{
+    let arrow_size = text_size;
+    let font_size = 1.2 * text_size;
+
+    let (up_content, up_font, _up_shaping) = up_open();
+    let (down_content, down_font, _down_shaping) = down_open();
+
+    let arrow = |content: &str, font| {
+        Container::new(
+            text::Text::new(content.to_owned())
+                .font(font)
+                .size(arrow_size),
+        )
+        .width(Length::Fixed(arrow_size))
+        .height(Length::Fixed(arrow_size))
+    };
+
+    let number = |value: u32| {
+        Column::with_children([
+            arrow(&up_content, up_font)._boxed(),
+            text::Text::new(format!("{value:02}"))
+                .size(font_size)
+                ._boxed(),
+            arrow(&down_content, down_font)._boxed(),
+        ])
+        .align_x(Alignment::Center)
+        ._boxed()
+    };
+
+    let label = |label: &str| {
+        Column::with_children([text::Text::new(label.to_owned()).size(font_size)._boxed()])._boxed()
+    };
+
+    let period = if state.time.hour12().0 { "PM" } else { "AM" };
+    let hour = if state.use_24h {
+        state.time.hour()
+    } else {
+        state.time.hour12().1
+    };
+
+    let mut parts = Vec::new();
+
+    if !state.use_24h {
+        parts.push(label(period));
+    }
+
+    parts.push(number(hour));
+    parts.push(label(":"));
+    parts.push(number(state.time.minute()));
+
+    if state.show_seconds {
+        parts.push(label(":"));
+        parts.push(number(state.time.second()));
+    }
+
+    if !state.use_24h {
+        parts.push(label(period));
+    }
+
+    Container::new(Row::from_vec(parts).align_y(Alignment::Center).spacing(1))
+        .center_x(Length::Fill)
+        ._boxed()
 }
 
 /// Defines the layout of the digital clock of the time picker.
@@ -1115,129 +1095,16 @@ where
     Message: 'static + Clone,
     Theme: Catalog + button::Catalog + text::Catalog + container::Catalog,
 {
-    let arrow_size = renderer.default_size().0;
-    let font_size = 1.2 * renderer.default_size().0;
+    let mut element =
+        digital_clock_element::<Message, Theme>(time_picker.state, renderer.text_size().0);
 
-    let mut digital_clock_row = Row::<Message, Theme, Renderer>::new()
-        .align_y(Alignment::Center)
-        .height(Length::Shrink)
-        .width(Length::Shrink)
-        .spacing(1);
-
-    if !time_picker.state.use_24h {
-        digital_clock_row = digital_clock_row.push(
-            Column::new() // Just a placeholder
-                .height(Length::Shrink)
-                .push(text::Text::new("AM").size(font_size)),
-        );
+    if time_picker.tree.children.len() < 3 {
+        time_picker.tree.children.resize_with(3, Tree::empty);
     }
+    let tree = &mut time_picker.tree.children[2];
+    tree.diff(&mut element);
 
-    digital_clock_row = digital_clock_row
-        .push(
-            // Hour
-            Column::new()
-                .align_x(Alignment::Center)
-                .height(Length::Shrink)
-                .push(
-                    // Up Hour arrow
-                    Row::new()
-                        .width(Length::Fixed(arrow_size))
-                        .height(Length::Fixed(arrow_size)),
-                )
-                .push(
-                    text::Text::new(format!("{:02}", time_picker.state.time.hour()))
-                        .size(font_size),
-                )
-                .push(
-                    // Down Hour arrow
-                    Row::new()
-                        .width(Length::Fixed(arrow_size))
-                        .height(Length::Fixed(arrow_size)),
-                ),
-        )
-        .push(
-            Column::new()
-                .height(Length::Shrink)
-                .push(text::Text::new(":").size(font_size)),
-        )
-        .push(
-            Column::new()
-                .align_x(Alignment::Center)
-                .height(Length::Shrink)
-                .push(
-                    // Up Minute arrow
-                    Row::new()
-                        .width(Length::Fixed(arrow_size))
-                        .height(Length::Fixed(arrow_size)),
-                )
-                .push(
-                    text::Text::new(format!("{:02}", time_picker.state.time.hour()))
-                        .size(font_size),
-                )
-                .push(
-                    // Down Minute arrow
-                    Row::new()
-                        .width(Length::Fixed(arrow_size))
-                        .height(Length::Fixed(arrow_size)),
-                ),
-        );
-
-    if time_picker.state.show_seconds {
-        digital_clock_row = digital_clock_row
-            .push(
-                Column::new()
-                    .height(Length::Shrink)
-                    .push(text::Text::new(":").size(font_size)),
-            )
-            .push(
-                Column::new()
-                    .align_x(Alignment::Center)
-                    .height(Length::Shrink)
-                    .push(
-                        // Up Minute arrow
-                        Row::new()
-                            .width(Length::Fixed(arrow_size))
-                            .height(Length::Fixed(arrow_size)),
-                    )
-                    .push(
-                        text::Text::new(format!("{:02}", time_picker.state.time.hour()))
-                            .size(font_size),
-                    )
-                    .push(
-                        // Down Minute arrow
-                        Row::new()
-                            .width(Length::Fixed(arrow_size))
-                            .height(Length::Fixed(arrow_size)),
-                    ),
-            );
-    }
-
-    if !time_picker.state.use_24h {
-        digital_clock_row = digital_clock_row.push(
-            Column::new()
-                .height(Length::Shrink)
-                .push(text::Text::new("AM").size(font_size)),
-        );
-    }
-
-    let container = Container::new(digital_clock_row)
-        .center_x(Length::Fill)
-        .center_y(Length::Shrink);
-
-    let mut element: Element<Message, Theme, Renderer> = Element::new(container);
-    let container_tree = if let Some(child_tree) = time_picker.tree.children.get_mut(2) {
-        child_tree.diff(element.as_widget_mut());
-        child_tree
-    } else {
-        let mut child_tree = Tree::new(element.as_widget());
-        element.as_widget_mut().diff(&mut child_tree);
-        time_picker.tree.children.insert(2, child_tree);
-        &mut time_picker.tree.children[2]
-    };
-
-    element
-        .as_widget_mut()
-        .layout(container_tree, renderer, &limits)
+    layout_widget(&mut element, tree, renderer, &limits)
 }
 
 /// Draws the analog clock.
@@ -1245,16 +1112,16 @@ where
 fn draw_clock<Message, Theme>(
     renderer: &mut Renderer,
     time_picker: &TimePickerOverlay<'_, '_, Message, Theme>,
-    layout: Layout<'_>,
+    layout: NodeLayout<'_>,
     cursor: Cursor,
-    style: &HashMap<StyleState, Style>,
+    style: &HashMap<Status, Style>,
 ) where
     Message: 'static + Clone,
     Theme: Catalog + button::Catalog + text::Catalog,
 {
-    let mut clock_style_state = StyleState::Active;
+    let mut clock_style_state = Status::Active;
     if cursor.is_over(layout.bounds()) {
-        clock_style_state = clock_style_state.max(StyleState::Hovered);
+        clock_style_state = clock_style_state.max(Status::Hovered);
     }
 
     let geometry = time_picker
@@ -1338,7 +1205,7 @@ fn draw_clock<Message, Theme>(
                     frame.fill(
                         &Path::circle(center, period_size),
                         style
-                            .get(&StyleState::Hovered)
+                            .get(&Status::Hovered)
                             .expect("Style Sheet not found.")
                             .clock_number_background,
                     );
@@ -1350,7 +1217,7 @@ fn draw_clock<Message, Theme>(
                     frame.fill(
                         &Path::circle(nearest_point, 5.0),
                         style
-                            .get(&StyleState::Hovered)
+                            .get(&Status::Hovered)
                             .expect("Style Sheet not found.")
                             .clock_number_background,
                     );
@@ -1362,7 +1229,7 @@ fn draw_clock<Message, Theme>(
                     frame.fill(
                         &Path::circle(nearest_point, 5.0),
                         style
-                            .get(&StyleState::Hovered)
+                            .get(&Status::Hovered)
                             .expect("Style Sheet not found.")
                             .clock_number_background,
                     );
@@ -1374,7 +1241,7 @@ fn draw_clock<Message, Theme>(
                     frame.fill(
                         &Path::circle(nearest_point, 5.0),
                         style
-                            .get(&StyleState::Hovered)
+                            .get(&Status::Hovered)
                             .expect("Style Sheet not found.")
                             .clock_number_background,
                     );
@@ -1390,7 +1257,7 @@ fn draw_clock<Message, Theme>(
                     .expect("Style Sheet not found.")
                     .clock_number_color,
                 size: Pixels(period_size),
-                font: renderer.default_font(),
+                font: renderer.font(),
                 align_x: text::Alignment::Center,
                 align_y: Vertical::Center,
                 line_height: text::LineHeight::Relative(1.3),
@@ -1408,17 +1275,17 @@ fn draw_clock<Message, Theme>(
                     (pm, hour % 12 == i as u32)
                 };
 
-                let mut style_state = StyleState::Active;
+                let mut style_state = Status::Active;
                 if selected {
                     frame.stroke(&Path::line(center, *p), hand_stroke);
                     frame.fill(
                         &Path::circle(*p, number_size * 0.8),
                         style
-                            .get(&StyleState::Selected)
+                            .get(&Status::Selected)
                             .expect("Style Sheet not found.")
                             .clock_number_background,
                     );
-                    style_state = style_state.max(StyleState::Selected);
+                    style_state = style_state.max(Status::Selected);
                 }
 
                 let text = CanvasText {
@@ -1438,7 +1305,7 @@ fn draw_clock<Message, Theme>(
                         .expect("Style Sheet not found.")
                         .clock_number_color,
                     size: Pixels(number_size),
-                    font: renderer.default_font(),
+                    font: renderer.font(),
                     align_x: text::Alignment::Center,
                     align_y: Vertical::Center,
                     shaping: text::Shaping::Basic,
@@ -1454,17 +1321,17 @@ fn draw_clock<Message, Theme>(
             minute_points.iter().enumerate().for_each(|(i, p)| {
                 let selected = time_picker.state.time.minute() == i as u32;
 
-                let mut style_state = StyleState::Active;
+                let mut style_state = Status::Active;
                 if selected {
                     frame.stroke(&Path::line(center, *p), hand_stroke);
                     frame.fill(
                         &Path::circle(*p, number_size * 0.6),
                         style
-                            .get(&StyleState::Selected)
+                            .get(&Status::Selected)
                             .expect("Style Sheet not found.")
                             .clock_number_background,
                     );
-                    style_state = style_state.max(StyleState::Selected);
+                    style_state = style_state.max(Status::Selected);
                 }
 
                 if i % 5 == 0 {
@@ -1476,7 +1343,7 @@ fn draw_clock<Message, Theme>(
                             .expect("Style Sheet not found.")
                             .clock_number_color,
                         size: Pixels(number_size),
-                        font: renderer.default_font(),
+                        font: renderer.font(),
                         align_x: text::Alignment::Center,
                         align_y: Vertical::Center,
                         shaping: text::Shaping::Basic,
@@ -1492,7 +1359,7 @@ fn draw_clock<Message, Theme>(
                     frame.fill(
                         &circle,
                         style
-                            .get(&StyleState::Active)
+                            .get(&Status::Active)
                             .expect("Style Sheet not found.")
                             .clock_dots_color,
                     );
@@ -1503,17 +1370,17 @@ fn draw_clock<Message, Theme>(
                 second_points.iter().enumerate().for_each(|(i, p)| {
                     let selected = time_picker.state.time.second() == i as u32;
 
-                    let mut style_state = StyleState::Active;
+                    let mut style_state = Status::Active;
                     if selected {
                         frame.stroke(&Path::line(center, *p), hand_stroke);
                         frame.fill(
                             &Path::circle(*p, number_size * 0.6),
                             style
-                                .get(&StyleState::Selected)
+                                .get(&Status::Selected)
                                 .expect("Style Sheet not found.")
                                 .clock_number_background,
                         );
-                        style_state = style_state.max(StyleState::Selected);
+                        style_state = style_state.max(Status::Selected);
                     }
 
                     if i % 10 == 0 {
@@ -1525,7 +1392,7 @@ fn draw_clock<Message, Theme>(
                                 .expect("Style Sheet not found.")
                                 .clock_number_color,
                             size: Pixels(number_size),
-                            font: renderer.default_font(),
+                            font: renderer.font(),
                             align_x: text::Alignment::Center,
                             align_y: Vertical::Center,
                             shaping: text::Shaping::Basic,
@@ -1541,7 +1408,7 @@ fn draw_clock<Message, Theme>(
                         frame.fill(
                             &circle,
                             style
-                                .get(&StyleState::Active)
+                                .get(&Status::Active)
                                 .expect("Style Sheet not found.")
                                 .clock_dots_color,
                         );
@@ -1561,9 +1428,9 @@ fn draw_clock<Message, Theme>(
 fn draw_digital_clock<Message, Theme>(
     renderer: &mut Renderer,
     time_picker: &TimePickerOverlay<'_, '_, Message, Theme>,
-    layout: Layout<'_>,
+    layout: NodeLayout<'_>,
     cursor: Cursor,
-    style: &HashMap<StyleState, Style>,
+    style: &HashMap<Status, Style>,
 ) where
     Message: 'static + Clone,
     Theme: Catalog + button::Catalog + text::Catalog,
@@ -1575,11 +1442,11 @@ fn draw_digital_clock<Message, Theme>(
         .expect("Graphics: Layout should have digital clock children")
         .children();
 
-    let f = |renderer: &mut Renderer, layout: Layout<'_>, text: String, target: Focus| {
+    let f = |renderer: &mut Renderer, layout: NodeLayout<'_>, text: String, target: Focus| {
         let style_state = if time_picker.state.focus == target {
-            StyleState::Focused
+            Status::Focused
         } else {
-            StyleState::Active
+            Status::Active
         };
 
         let mut children = layout.children();
@@ -1601,7 +1468,7 @@ fn draw_digital_clock<Message, Theme>(
         let down_arrow_hovered = cursor.is_over(down_bounds);
 
         // Background
-        if style_state == StyleState::Focused {
+        if style_state == Status::Focused {
             renderer.fill_quad(
                 renderer::Quad {
                     bounds: layout.bounds(),
@@ -1636,7 +1503,7 @@ fn draw_digital_clock<Message, Theme>(
             Text {
                 content: up_content,
                 bounds: Size::new(up_bounds.width, up_bounds.height),
-                size: Pixels(renderer.default_size().0 + if up_arrow_hovered { 1.0 } else { 0.0 }),
+                size: Pixels(renderer.text_size().0 + if up_arrow_hovered { 1.0 } else { 0.0 }),
                 font: up_font,
                 align_x: text::Alignment::Center,
                 align_y: Vertical::Center,
@@ -1648,7 +1515,7 @@ fn draw_digital_clock<Message, Theme>(
             },
             Point::new(up_bounds.center_x(), up_bounds.center_y()),
             style
-                .get(&StyleState::Active)
+                .get(&Status::Active)
                 .expect("Style Sheet not found.")
                 .text_color,
             up_bounds,
@@ -1659,8 +1526,8 @@ fn draw_digital_clock<Message, Theme>(
             Text {
                 content: text,
                 bounds: Size::new(center_bounds.width, center_bounds.height),
-                size: renderer.default_size(),
-                font: renderer.default_font(),
+                size: renderer.text_size(),
+                font: renderer.font(),
                 align_x: text::Alignment::Center,
                 align_y: Vertical::Center,
                 line_height: text::LineHeight::Relative(1.3),
@@ -1671,7 +1538,7 @@ fn draw_digital_clock<Message, Theme>(
             },
             Point::new(center_bounds.center_x(), center_bounds.center_y()),
             style
-                .get(&StyleState::Active)
+                .get(&Status::Active)
                 .expect("Style Sheet not found.")
                 .text_color,
             center_bounds,
@@ -1682,9 +1549,7 @@ fn draw_digital_clock<Message, Theme>(
             Text {
                 content: down_content,
                 bounds: Size::new(down_bounds.width, down_bounds.height),
-                size: Pixels(
-                    renderer.default_size().0 + if down_arrow_hovered { 1.0 } else { 0.0 },
-                ),
+                size: Pixels(renderer.text_size().0 + if down_arrow_hovered { 1.0 } else { 0.0 }),
                 font: down_font,
                 align_x: text::Alignment::Center,
                 align_y: Vertical::Center,
@@ -1696,7 +1561,7 @@ fn draw_digital_clock<Message, Theme>(
             },
             Point::new(down_bounds.center_x(), down_bounds.center_y()),
             style
-                .get(&StyleState::Active)
+                .get(&Status::Active)
                 .expect("Style Sheet not found.")
                 .text_color,
             down_bounds,
@@ -1738,8 +1603,8 @@ fn draw_digital_clock<Message, Theme>(
                 hour_minute_separator.bounds().width,
                 hour_minute_separator.bounds().height,
             ),
-            size: renderer.default_size(),
-            font: renderer.default_font(),
+            size: renderer.text_size(),
+            font: renderer.font(),
             align_x: text::Alignment::Center,
             align_y: Vertical::Center,
             line_height: text::LineHeight::Relative(1.3),
@@ -1752,7 +1617,7 @@ fn draw_digital_clock<Message, Theme>(
             hour_minute_separator.bounds().center_x(),
             hour_minute_separator.bounds().center_y(),
         ),
-        style[&StyleState::Active].text_color,
+        style[&Status::Active].text_color,
         hour_minute_separator.bounds(),
     );
 
@@ -1779,8 +1644,8 @@ fn draw_digital_clock<Message, Theme>(
                     minute_second_separator.bounds().width,
                     minute_second_separator.bounds().height,
                 ),
-                size: renderer.default_size(),
-                font: renderer.default_font(),
+                size: renderer.text_size(),
+                font: renderer.font(),
                 align_x: text::Alignment::Center,
                 align_y: Vertical::Center,
                 line_height: text::LineHeight::Relative(1.3),
@@ -1793,7 +1658,7 @@ fn draw_digital_clock<Message, Theme>(
                 minute_second_separator.bounds().center_x(),
                 minute_second_separator.bounds().center_y(),
             ),
-            style[&StyleState::Active].text_color,
+            style[&Status::Active].text_color,
             minute_second_separator.bounds(),
         );
 
@@ -1822,8 +1687,8 @@ fn draw_digital_clock<Message, Theme>(
                     "AM".to_owned()
                 },
                 bounds: Size::new(period.bounds().width, period.bounds().height),
-                size: renderer.default_size(),
-                font: renderer.default_font(),
+                size: renderer.text_size(),
+                font: renderer.font(),
                 align_x: text::Alignment::Center,
                 align_y: Vertical::Center,
                 line_height: text::LineHeight::Relative(1.3),
@@ -1833,7 +1698,7 @@ fn draw_digital_clock<Message, Theme>(
                 hint_factor: renderer.hint_factor(),
             },
             Point::new(period.bounds().center_x(), period.bounds().center_y()),
-            style[&StyleState::Active].text_color,
+            style[&Status::Active].text_color,
             period.bounds(),
         );
     }
@@ -1888,89 +1753,36 @@ impl Default for State {
     }
 }
 
-/// Just a workaround to pass the button states from the tree to the overlay
-#[allow(missing_debug_implementations)]
-pub struct TimePickerOverlayButtons<'a, Message, Theme>
+/// The cancel and submit buttons of a time picker.
+///
+/// The picker keeps them, rather than its overlay, so they remember their
+/// status between frames.
+pub(crate) fn buttons<'a, Message, Theme>(
+    on_cancel: Message,
+) -> [Button<'a, Message, text::Text<'a, Theme>, Theme>; 2]
 where
-    Message: Clone,
-    Theme: Catalog + button::Catalog,
+    Message: Clone + 'a,
+    Theme: button::Catalog + text::Catalog + 'a,
 {
-    /// The cancel button of the [`TimePickerOverlay`].
-    cancel_button: Element<'a, Message, Theme, Renderer>,
-    /// The submit button of the [`TimePickerOverlay`].
-    submit_button: Element<'a, Message, Theme, Renderer>,
-}
+    let (cancel_content, cancel_font, _cancel_shaping) = cancel();
+    let (submit_content, submit_font, _submit_shaping) = ok();
 
-impl<'a, Message, Theme> Default for TimePickerOverlayButtons<'a, Message, Theme>
-where
-    Message: 'a + Clone,
-    Theme: 'a + Catalog + button::Catalog + text::Catalog,
-{
-    fn default() -> Self {
-        let (cancel_content, cancel_font, _cancel_shaping) = cancel();
-        let (submit_content, submit_font, _submit_shaping) = ok();
+    let icon = |content, font| {
+        text::Text::new(content)
+            .font(font)
+            .align_x(Horizontal::Center)
+            .width(Length::Fill)
+    };
 
-        Self {
-            cancel_button: Button::new(
-                text::Text::new(cancel_content)
-                    .font(cancel_font)
-                    .align_x(Horizontal::Center)
-                    .width(Length::Fill),
-            )
-            .into(),
-            submit_button: Button::new(
-                text::Text::new(submit_content)
-                    .font(submit_font)
-                    .align_x(Horizontal::Center)
-                    .width(Length::Fill),
-            )
-            .into(),
-        }
-    }
-}
-
-#[allow(clippy::unimplemented)]
-impl<Message, Theme> Widget<Message, Theme, Renderer>
-    for TimePickerOverlayButtons<'_, Message, Theme>
-where
-    Message: Clone,
-    Theme: Catalog + button::Catalog,
-{
-    fn diff(&mut self, tree: &mut Tree) {
-        tree.diff_children(&mut [&mut self.cancel_button, &mut self.submit_button]);
-    }
-
-    fn size(&self) -> Size<Length> {
-        unimplemented!("This should never be reached!")
-    }
-
-    fn layout(&mut self, _tree: &mut Tree, _renderer: &Renderer, _limits: &Limits) -> Node {
-        unimplemented!("This should never be reached!")
-    }
-
-    fn draw(
-        &self,
-        _state: &Tree,
-        _renderer: &mut Renderer,
-        _theme: &Theme,
-        _style: &renderer::Style,
-        _layout: Layout<'_>,
-        _cursor: Cursor,
-        _viewport: &Rectangle,
-    ) {
-        unimplemented!("This should never be reached!")
-    }
-}
-
-impl<'a, Message, Theme> From<TimePickerOverlayButtons<'a, Message, Theme>>
-    for Element<'a, Message, Theme, Renderer>
-where
-    Message: 'a + Clone,
-    Theme: 'a + Catalog + button::Catalog,
-{
-    fn from(overlay: TimePickerOverlayButtons<'a, Message, Theme>) -> Self {
-        Self::new(overlay)
-    }
+    [
+        Button::new(icon(cancel_content, cancel_font))
+            .width(Length::Fill)
+            .on_press(on_cancel.clone()),
+        // The overlay turns the press of this button into the submit message.
+        Button::new(icon(submit_content, submit_font))
+            .width(Length::Fill)
+            .on_press(on_cancel),
+    ]
 }
 
 /// The state of the currently dragged watch hand.
@@ -2308,23 +2120,6 @@ mod tests {
 
         assert_eq!(state.time.hour(), 14); // 2 PM = 14:00 in 24h
         assert!(!state.use_24h);
-    }
-
-    #[test]
-    fn overlay_buttons_has_two_children() {
-        let mut buttons: TimePickerOverlayButtons<(), iced_widget::Theme> =
-            TimePickerOverlayButtons::default();
-
-        let children = {
-            let mut tree =
-                Tree::new(&buttons as &dyn Widget<(), iced_widget::Theme, iced_widget::Renderer>);
-
-            buttons.diff(&mut tree);
-
-            tree.children
-        };
-
-        assert_eq!(children.len(), 2);
     }
 
     #[test]

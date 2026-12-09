@@ -1,10 +1,11 @@
 use crate::{Icon, Message, Tab};
+use iced::Widget;
 use iced::{
     Element,
     widget::{Column, Container, Radio, Text},
 };
 use iced_aw::sidebar::TabLabel;
-use iced_aw::style::{StyleFn, sidebar};
+use iced_aw::style::sidebar::{self, StyleFn};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SidebarPosition {
     #[default]
@@ -93,39 +94,44 @@ impl Tab for SettingsTab {
     fn content(&self) -> Element<'_, Self::Message> {
         let content: Element<'_, SettingsMessage> = Container::new(
             Column::new()
-                .push(Text::new("TabBar position:").size(20))
-                .push(SidebarPosition::ALL.iter().cloned().fold(
-                    Column::new().padding(10).spacing(10),
-                    |column, position| {
-                        column.push(
-                            Radio::new(
-                                position,
-                                position,
-                                self.settings().sidebar_position,
-                                SettingsMessage::PositionSelected,
-                            )
-                            .size(16),
-                        )
-                    },
-                ))
-                .push(Text::new("TabBar color:").size(20))
+                .push(Text::new("TabBar position:").size(20).boxed())
                 .push(
-                    (0..6).fold(Column::new().padding(10).spacing(10), |column, id| {
-                        column.push(
-                            Radio::new(
-                                predefined_style(id),
-                                id,
-                                self.settings().sidebar_theme_id,
-                                SettingsMessage::ThemeSelected,
+                    SidebarPosition::ALL
+                        .iter()
+                        .cloned()
+                        .fold(Column::new().padding(10).spacing(10), |column, position| {
+                            column.push(
+                                Radio::new(
+                                    position,
+                                    position,
+                                    self.settings().sidebar_position,
+                                    SettingsMessage::PositionSelected,
+                                )
+                                .size(16),
                             )
-                            .size(16),
-                        )
-                    }),
+                        })
+                        .boxed(),
+                )
+                .push(Text::new("TabBar color:").size(20).boxed())
+                .push(
+                    (0..6)
+                        .fold(Column::new().padding(10).spacing(10), |column, id| {
+                            column.push(
+                                Radio::new(
+                                    predefined_style(id),
+                                    id,
+                                    self.settings().sidebar_theme_id,
+                                    SettingsMessage::ThemeSelected,
+                                )
+                                .size(16),
+                            )
+                        })
+                        .boxed(),
                 ),
         )
-        .into();
+        .boxed();
 
-        content.map(Message::Settings)
+        content.map(Message::Settings).boxed()
     }
 }
 
@@ -141,7 +147,7 @@ fn predefined_style(index: usize) -> String {
     }
 }
 
-pub fn style_from_index(index: usize) -> StyleFn<'static, iced::Theme, sidebar::Style> {
+pub fn style_from_index(index: usize) -> StyleFn<'static, iced::Theme> {
     match index {
         0 => Box::new(sidebar::primary),
         1 => Box::new(sidebar::dark),
